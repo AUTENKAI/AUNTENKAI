@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ATK-1.3.30 -->
+<!-- ATK-1.3.32 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -456,6 +456,11 @@ vid.addEventListener("error", function(){
       : u.replace('tmpfiles.org/','tmpfiles.org/dl/');
     if(alt !== u){ vid.src = alt; try{ vid.load(); }catch(e){} return; }
   }
+  if(current.net && !current._diskRetried && current._altSrc && current._altSrc !== vid.getAttribute('src')){
+    current._diskRetried = true;
+    vid.src = current._altSrc; try{ vid.load(); }catch(e){}
+    return;
+  }
   var msg = current.net
     ? "ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ ДЛЯ ПЛЕЕРА ИЛИ ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ — ПЕРЕЗАЛЕЙ РОЛИК (ЖЕЛАТЕЛЬНО MP4 H.264)"
     : "ФОРМАТ ВИДЕО НЕ ПОДДЕРЖИВАЕТСЯ БРАУЗЕРОМ — КОНВЕРТИРУЙ ФАЙЛ В MP4 (H.264) И ПЕРЕЗАЛЕЙ";
@@ -499,7 +504,7 @@ function openVideo(id){
     P.real = true; P.dur = parseDur(current.dur);
     vid.style.display = "block";
     var _ovId = String(current.id), _ovSrc = current.realSrc;
-    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href){ if(current && String(current.id)===_ovId) vid.src = href; });
+    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href, alt){ if(current && String(current.id)===_ovId){ current._altSrc = alt||null; if(href) vid.src = href; } });
     else vid.src = current.realSrc;
   } else {
     P.dur = parseDur(current.dur);
@@ -959,6 +964,7 @@ window.AK_NET={};
 
 function toast(m){ if(typeof akToast==='function') akToast(m); else console.log('[NET]',m); }
 function nick(){ return (window.AK_AUTH&&window.AK_AUTH.cur)?window.AK_AUTH.cur().nick:null; }
+function modSha(msg){ if(!(window.AK_AUTH&&window.AK_AUTH.sha)) throw new Error('ХЭШ-МОДУЛЬ НЕ ЗАГРУЖЕН'); return window.AK_AUTH.sha(msg); }
 function sleep(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
 function uniq(a){ var s={},o=[]; a.forEach(function(x){ if(!s[x]){s[x]=1;o.push(x);} }); return o; }
 function hashParams(){ var h=(location.hash||'').replace(/^#/,''); var q={}; h.split('&').forEach(function(p){ var i=p.indexOf('='); if(i>0) q[p.slice(0,i)]=decodeURIComponent(p.slice(i+1)); }); return q; }
@@ -1397,16 +1403,22 @@ window.AK_NET.resolveSrc=function(u,cb){
   if(!u) return cb(u);
   if(!isDiskLink(u)) return cb(u);
   var c=_srcCache[u];
-  if(c&&(Date.now()-c.ts)<30*60*1000) return cb(c.href);
+  if(c&&(Date.now()-c.ts)<30*60*1000) return cb(c.href,c.alt);
   fetch('https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='+encodeURIComponent(u))
     .then(function(r){ return r.json(); })
     .then(function(j){
       var href=j&&j.href;
       if(!href) throw new Error('ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — ПРОВЕРЬ, ЧТО ВИДЕО ОПУБЛИКОВАНО ПО ССЫЛКЕ');
-      _srcCache[u]={href:href,ts:Date.now()};
-      cb(href);
+      /* disposition=attachment — приказ «только скачивать», браузер отказывается
+         воспроизводить такой ответ в <video>. Пробуем inline, запас — исходная href. */
+      var inline=/disposition=attachment/.test(href)?href.replace('disposition=attachment','disposition=inline'):null;
+      _srcCache[u]={href:inline||href,alt:href,ts:Date.now()};
+      cb(inline||href, href);
     })
-    .catch(function(){ cb(u); });
+    .catch(function(e){
+      if(typeof akToast==='function') akToast(e&&e.message?('ДИСК ОТВЕТИЛ: '+e.message):'БРАУЗЕР НЕ ПУСТИЛ ЗАПРОС К ДИСКУ (CORS)');
+      cb(null);
+    });
 };
 
 /* ---------- публикация ---------- */
@@ -1664,13 +1676,13 @@ function ensurePanel(){
       if(!db.mod||!db.mod.salt||!db.mod.hash){
         if(!confirm('МОДЕРАТОРА В ЭТОЙ СЕТИ ЕЩЁ НЕТ. НАЗНАЧИТЬ ВАС, ЗАПИСАВ ХЭШ ЭТОГО КЛЮЧА В БАЗУ? ЗАПОМНИ КЛЮЧ — ВОССТАНОВИТЬ ЕГО НЕВОЗМОЖНО.')) return;
         var salt='S'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-        db.mod={salt:salt,hash:akSha256(salt+':'+key)};
+        db.mod={salt:salt,hash:modSha(salt+':'+key)};
         apiPut(N.dbId,db).then(function(){
           modOk=true; openZone(); toast('МОДЕРАТОР НАЗНАЧЕН — КЛЮЧ ПРИНЯТ');
         }).catch(function(e){ toast('БАЗА НЕ ПРИНЯЛА КЛЮЧ: '+((e&&e.message)||'ошибка')); });
         return;
       }
-      if(akSha256(db.mod.salt+':'+key)===db.mod.hash){ modOk=true; openZone(); toast('ДОСТУП МОДЕРАТОРА ОТКРЫТ'); }
+      if(modSha(db.mod.salt+':'+key)===db.mod.hash){ modOk=true; openZone(); toast('ДОСТУП МОДЕРАТОРА ОТКРЫТ'); }
       else toast('КЛЮЧ НЕВЕРНЫЙ');
     }).catch(function(e){ toast('БАЗА НЕДОСТУПНА: '+((e&&e.message)||'нет ответа')); });
   };
@@ -2556,6 +2568,8 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.32</b> — 04.12.2026 · 10:40 — дисковые ссылки получили запасную попытку: прямые ссылки downloader.disk.yandex.ru приходят с disposition=attachment (приказ «только скачивать»), и браузер отказывается воспроизводить такой ответ в &lt;video&gt; — классическая болезнь облачных дисков; конвертер теперь переписывает disposition в inline и кеширует оба варианта: сначала пробуется inline, при отказе — исходная attachment-ссылка, и только потом честная ошибка; при сбое запроса к API Диска тост называет точную причину (не опубликован, CORS) вместо подсовывания страницы Диска в плеер.</p>
+<p><b>v1.3.31</b> — 04.12.2026 · 10:05 — модерация ожила: код панели сети звал закрытую функцию akSha256, живущую внутри скрипта авторизации (та же болезнь, что у тоста в v1.3.27), поэтому назначение модератора падало с «БАЗА НЕДОСТУПНА: AKSHA256 IS NOT DEFINED»; хэширование идёт через официальный шлюз window.AK_AUTH.sha, при недоступности модуля — понятная ошибка вместо молчания; важно: до этой версии модератор ни разу не записывался в базу — ключ задаётся заново.</p>
 <p><b>v1.3.30</b> — 04.12.2026 · 09:00 — дисковые ролики снова играют: у плеера был атрибут crossOrigin="anonymous", нужный для захвата кадров превью, но downloader.disk.yandex.ru не отдаёт CORS-заголовки — с ним браузер запрещал даже начать загрузку файла, и плеер кричал «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ» на живой файл; воспроизведение идёт без crossOrigin, съёмка кадра для превью выделена в отдельную тихую попытку: удалась — превью на карточке, не удалась — карточка живёт с заглушкой-тарелкой, но ролик играет.</p>
 <p><b>v1.3.29</b> — 04.12.2026 · 07:15 — плеер перестал молча подсовывать страницу Диска вместо видео: при неудаче запроса к облачному API Диска (файл не опубликован, CORS) плеер получал HTML вместо MP4 и кричал общее «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ», съедая настоящую причину; теперь конвертер сообщает точную причину тостом и в заголовке страницы просмотра: что ответил Диск, опубликован ли файл, пускает ли браузер запрос (CORS); у дисковых ссылок собственное сообщение об ошибке вместо «перезалей ролик».</p>
 <p><b>v1.3.28</b> — 04.12.2026 · 06:50 — tmpfiles отправлен в отставку и вычеркнут из пула заливки: срок жизни файлов там 60 минут, и первая же публикация в час, когда все хосты разом загрузились, погибла меньше чем за час жизни сети — трилогия ДЕСПАСИТО (ДЕСПАСИТО, DESPASITO 2, «3») стёрта сервером вместе с файлами; пул хранилищ теперь пятихвостый: Litterbox → Uguu → Pomf → Catbox → 0x0.st; для вечного хранения — публичная ссылка Яндекса Диска через поле «ИЛИ ССЫЛКА НА ВИДЕО» (v1.3.4); повторная попытка /dl/ для старых tmpfiles-ссылок оставлена в плеере как памятник погибшим.</p>
