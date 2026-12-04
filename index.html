@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ATK-1.3.27 -->
+<!-- ATK-1.3.29 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -456,9 +456,10 @@ vid.addEventListener("error", function(){
       : u.replace('tmpfiles.org/','tmpfiles.org/dl/');
     if(alt !== u){ vid.src = alt; try{ vid.load(); }catch(e){} return; }
   }
-  var msg = current.net
-    ? "ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ ДЛЯ ПЛЕЕРА ИЛИ ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ — ПЕРЕЗАЛЕЙ РОЛИК (ЖЕЛАТЕЛЬНО MP4 H.264)"
-    : "ФОРМАТ ВИДЕО НЕ ПОДДЕРЖИВАЕТСЯ БРАУЗЕРОМ — КОНВЕРТИРУЙ ФАЙЛ В MP4 (H.264) И ПЕРЕЗАЛЕЙ";
+  var isDiskSrc = current.realSrc && /(yadi\.sk|disk\.yandex\.)/i.test(current.realSrc);
+  var msg = current._srcMsg || (current.net
+    ? (isDiskSrc ? "ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ ДЛЯ ПЛЕЕРА — УБЕДИСЬ, ЧТО ФАЙЛ ОПУБЛИКОВАН КНОПКОЙ «ПОДЕЛИТЬСЯ», И ОБНОВИ СТРАНИЦУ" : "ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ ДЛЯ ПЛЕЕРА ИЛИ ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ — ПЕРЕЗАЛЕЙ РОЛИК (ЖЕЛАТЕЛЬНО MP4 H.264)")
+    : "ФОРМАТ ВИДЕО НЕ ПОДДЕРЖИВАЕТСЯ БРАУЗЕРОМ — КОНВЕРТИРУЙ ФАЙЛ В MP4 (H.264) И ПЕРЕЗАЛЕЙ");
   akToast(msg);
   var wt=$("wTitle"); if(wt) wt.textContent = msg;
 });
@@ -499,7 +500,7 @@ function openVideo(id){
     P.real = true; P.dur = parseDur(current.dur);
     vid.style.display = "block";
     var _ovId = String(current.id), _ovSrc = current.realSrc;
-    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href){ if(current && String(current.id)===_ovId) vid.src = href; });
+    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href){ if(current && String(current.id)===_ovId) vid.src = href; }, function(msg){ if(current && String(current.id)===_ovId){ current._srcMsg = msg; try{ akToast(msg); }catch(e){} var wt=$("wTitle"); if(wt) wt.textContent = msg; } });
     else vid.src = current.realSrc;
   } else {
     P.dur = parseDur(current.dur);
@@ -1120,10 +1121,9 @@ function trimDb(db){
   if(s>LIMIT) throw new Error('СЕТЬ ПЕРЕПОЛНЕНА (ЗАПАСНАЯ БАЗА ДЕРЖИТ 16 КБ) — СОКРАТИ ОПИСАНИЕ');
 }
 
-/* ---------- Хранилище: Litterbox (основной) + Uguu / Pomf / Catbox / 0x0.st, tmpfiles — последний запасной ---------- */
+/* ---------- Хранилище: Litterbox (основной) + Uguu / Pomf / Catbox / 0x0.st (tmpfiles — в отставке с v1.3.28: 60 минут жизни) ---------- */
 var LITTER_API='https://litterbox.catbox.moe/resources/internals/api.php';
 var CATBOX_API='https://catbox.moe/user/api.php';
-var TMPF_API='https://tmpfiles.org/api/v1/upload';
 var XZERO_API='https://0x0.st';
 function xhrUpload(url,extra,fileField,file,onProg,parse){
   return new Promise(function(res,rej){
@@ -1165,11 +1165,7 @@ function uploadToStore(file,onProg,onNote){
     {name:'POMF', run:function(p){ return xhrUpload('https://pomf.lain.la/upload.php',[],'files[]',file,p,pomfParse); }},
     {name:'CATBOX', run:function(p){ return xhrUpload(CATBOX_API,[['reqtype','fileupload']],'fileToUpload',file,null,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }},
     {name:'0X0ST', run:function(p){ return xhrUpload(XZERO_API,[],'file',file,null,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }},
-    {name:'TMPFILES', run:function(p){ return xhrUpload(TMPF_API,[],'file',file,null,function(t,res,rej){
-      var u=(t&&t.data&&t.data.url)||'';
-      if(u) return res(String(u).replace('tmpfiles.org/','tmpfiles.org/dl/'));
-      rej(new Error('HTTP BADLINK'));
-    }); }}
+    /* TMPFILES — отправлен в отставку (v1.3.28): файлы живут 60 минут, трилогия ДЕСПАСИТО погибла */
   ];
   var i=0, tries=0, fails=[];
   function attempt(){
@@ -1398,20 +1394,23 @@ window.openVideo=(function(orig){ return function(){
 /* ---------- конвертация ссылки Диска в прямую ---------- */
 var _srcCache={};
 function isDiskLink(u){ return /^https?:\/\//i.test(u)&&/(yadi\.sk|disk\.yandex\.)/i.test(u); }
-window.AK_NET.resolveSrc=function(u,cb){
+window.AK_NET.resolveSrc=function(u,cb,err){
   if(!u) return cb(u);
   if(!isDiskLink(u)) return cb(u);
   var c=_srcCache[u];
   if(c&&(Date.now()-c.ts)<30*60*1000) return cb(c.href);
   fetch('https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='+encodeURIComponent(u))
-    .then(function(r){ return r.json(); })
-    .then(function(j){
-      var href=j&&j.href;
-      if(!href) throw new Error('ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — ПРОВЕРЬ, ЧТО ВИДЕО ОПУБЛИКОВАНО ПО ССЫЛКЕ');
+    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+    .then(function(o){
+      var href=o.j&&o.j.href;
+      if(!href) throw new Error(o.j&&o.j.description ? ('ДИСК ОТВЕТИЛ: '+o.j.description+' — ПРОВЕРЬ, ЧТО ФАЙЛ ОПУБЛИКОВАН ПО ССЫЛКЕ') : 'ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — НАЖМИ «ПОДЕЛИТЬСЯ» НА ФАЙЛЕ НА ДИСКЕ И ОПУБЛИКУЙ ЗАНОВО');
       _srcCache[u]={href:href,ts:Date.now()};
       cb(href);
     })
-    .catch(function(){ cb(u); });
+    .catch(function(e){
+      var m=(e&&e.message&&!/failed to fetch/i.test(e.message)) ? e.message : 'БРАУЗЕР НЕ ПУСТИЛ ЗАПРОС К ДИСКУ (CORS) — РОЛИК С ДИСКА НЕ СЫГРАЕТ, ПЕРЕЗАЛЕЙ ЕГО В ПУЛ ХРАНИЛИЩ';
+      if(err) err(m); else cb(u);
+    });
 };
 
 /* ---------- публикация ---------- */
@@ -2561,6 +2560,8 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.29</b> — 04.12.2026 · 07:15 — плеер перестал молча подсовывать страницу Диска вместо видео: при неудаче запроса к облачному API Диска (файл не опубликован, CORS) плеер получал HTML вместо MP4 и кричал общее «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ», съедая настоящую причину; теперь конвертер сообщает точную причину тостом и в заголовке страницы просмотра: что ответил Диск, опубликован ли файл, пускает ли браузер запрос (CORS); у дисковых ссылок собственное сообщение об ошибке вместо «перезалей ролик».</p>
+<p><b>v1.3.28</b> — 04.12.2026 · 06:50 — tmpfiles отправлен в отставку и вычеркнут из пула заливки: срок жизни файлов там 60 минут, и первая же публикация в час, когда все хосты разом загрузились, погибла меньше чем за час жизни сети — трилогия ДЕСПАСИТО (ДЕСПАСИТО, DESPASITO 2, «3») стёрта сервером вместе с файлами; пул хранилищ теперь пятихвостый: Litterbox → Uguu → Pomf → Catbox → 0x0.st; для вечного хранения — публичная ссылка Яндекса Диска через поле «ИЛИ ССЫЛКА НА ВИДЕО» (v1.3.4); повторная попытка /dl/ для старых tmpfiles-ссылок оставлена в плеере как памятник погибшим.</p>
 <p><b>v1.3.27</b> — 04.12.2026 · 03:27 — ПЕРВАЯ ПУБЛИЧНАЯ ВЕРСИЯ СЕТИ (autenkai.github.io/AUNTENKAI): починен тост плеера (обработчик ошибки звал локальную функцию сетевого скрипта «toast is not defined», теперь зовёт глобальный akToast); tmpfiles отправлен в конец пула хранилищ (Litterbox → Uguu → Pomf → Catbox → 0x0.st → tmpfiles): сервер отдаёт 302-перенаправление, браузер гасит ответ защитой ORB (net::ERR_BLOCKED_BY_ORB) и ролик не играет — теперь это последний запасной хост; плеер при битой tmpfiles-ссылке делает одну повторную попытку с формой /dl/ и честно сообщает «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ» вместо молчаливого 0:00/0:00; в панели сети появился раздел МОДЕРАЦИЯ: мастер-ключ задаётся при первом входе и хранится в базе хэшем (sha256 + соль, восстановлению не подлежит) — модератор видит список всех роликов сети, удаляет любой из них (у всех посетителей пропадёт при ближайшем обновлении ленты) и переименовывает ник по всей базе: каналы, комментарии, лайки и дизлайки перепривязываются к новому нику.</p>
 <p><b>v1.3.25</b> — 04.12.2026 · 00:55 — плеер больше не молчит на чёрном экране: если браузер не может декодировать файл (AVI, MKV, HEVC), на странице просмотра и в тосте появляется точная причина и подсказка «конвертируй в MP4 (H.264)»; предупреждение о таком файле показывается ещё до заливки; набранное в окне публикации название прилипает к локальной карточке сразу и переживает перезагрузку; у восстановленных из браузера роликов без превью кадр снимается заново при старте; удаление своих роликов из сети: кнопка «🗑 УДАЛИТЬ» видна и у сетевого видео, если оно твоё (совпадение ника), с подтверждением — запись вычищается из общей базы у всех посетителей.</p>
 <p><b>v1.3.24</b> — 04.12.2026 · 00:40 — кнопка «ОТКРЫТЬ» в тосте «ВИДЕО ОСТАЛОСЬ ЛОКАЛЬНЫМ» ожила (была мёртвой из-за несуществующей переменной); локальные видео сохраняются в IndexedDB и переживают перезагрузку страницы — F5 больше не съедает ролики, при старте они восстанавливаются вместе с превью и файлом; на странице просмотра у локального видео появилась кнопка «🗑 УДАЛИТЬ» (сетевые защищены); после успешной публикации локальная копия автоматически удаляется из браузера; ошибки хранилищ стали понятными: HTTP 500 — СЕРВЕР ПЕРЕГРУЖЕН, HTTP 429 — СЛИШКОМ ЧАСТО, HTTP 413 — ФАЙЛ СЛИШКОМ БОЛЬШОЙ.</p>
