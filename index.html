@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ATK-1.3.23 -->
+<!-- ATK-1.3.27 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -448,10 +448,18 @@ const P = { playing:false, t:0, dur:0, speed:1, vol:.7, muted:false, real:false,
 const vid = $("vid"), fakeCanvas = $("fakeCanvas");
 vid.addEventListener("error", function(){
   if(!current) return;
+  if(current.net && !current._dlRetried && current.realSrc && /tmpfiles\.org/.test(current.realSrc)){
+    current._dlRetried = true;
+    var u = current.realSrc;
+    var alt = u.indexOf('tmpfiles.org/dl/') >= 0
+      ? u.replace('tmpfiles.org/dl/','tmpfiles.org/')
+      : u.replace('tmpfiles.org/','tmpfiles.org/dl/');
+    if(alt !== u){ vid.src = alt; try{ vid.load(); }catch(e){} return; }
+  }
   var msg = current.net
-    ? "ВИДЕО НЕ ИГРАЕТ: ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ БРАУЗЕРОМ ИЛИ ССЫЛКА УСТАРЕЛА — КОНВЕРТИРУЙ ФАЙЛ В MP4 (H.264) И ПЕРЕЗАЛЕЙ"
+    ? "ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ ДЛЯ ПЛЕЕРА ИЛИ ФОРМАТ НЕ ПОДДЕРЖИВАЕТСЯ — ПЕРЕЗАЛЕЙ РОЛИК (ЖЕЛАТЕЛЬНО MP4 H.264)"
     : "ФОРМАТ ВИДЕО НЕ ПОДДЕРЖИВАЕТСЯ БРАУЗЕРОМ — КОНВЕРТИРУЙ ФАЙЛ В MP4 (H.264) И ПЕРЕЗАЛЕЙ";
-  toast(msg);
+  akToast(msg);
   var wt=$("wTitle"); if(wt) wt.textContent = msg;
 });
 
@@ -486,7 +494,7 @@ function openVideo(id){
   fakeCanvas.style.display = "none";
   if(current.expiresAt && current.expiresAt < Date.now()){
     P.real = false; P.dur = parseDur(current.dur);
-    toast('ФАЙЛ УЖЕ УДАЛЁН ИЗ ХРАНИЛИЩА (72 ЧАСА ИСТЕКЛИ) — АВТОРУ НУЖНО ОПУБЛИКОВАТЬ ВИДЕО ЗАНОВО');
+    akToast('ФАЙЛ УЖЕ УДАЛЁН ИЗ ХРАНИЛИЩА (72 ЧАСА ИСТЕКЛИ) — АВТОРУ НУЖНО ОПУБЛИКОВАТЬ ВИДЕО ЗАНОВО');
   } else if(current.realSrc){
     P.real = true; P.dur = parseDur(current.dur);
     vid.style.display = "block";
@@ -1112,7 +1120,7 @@ function trimDb(db){
   if(s>LIMIT) throw new Error('СЕТЬ ПЕРЕПОЛНЕНА (ЗАПАСНАЯ БАЗА ДЕРЖИТ 16 КБ) — СОКРАТИ ОПИСАНИЕ');
 }
 
-/* ---------- Хранилище: Litterbox (основной) + Catbox / tmpfiles / 0x0.st (запасные) ---------- */
+/* ---------- Хранилище: Litterbox (основной) + Uguu / Pomf / Catbox / 0x0.st, tmpfiles — последний запасной ---------- */
 var LITTER_API='https://litterbox.catbox.moe/resources/internals/api.php';
 var CATBOX_API='https://catbox.moe/user/api.php';
 var TMPF_API='https://tmpfiles.org/api/v1/upload';
@@ -1155,13 +1163,13 @@ function uploadToStore(file,onProg,onNote){
     {name:'LITTERBOX', run:function(p){ return xhrUpload(LITTER_API,[['reqtype','fileupload'],['time','72h']],'fileToUpload',file,p,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }},
     {name:'UGUU', run:function(p){ return xhrUpload('https://uguu.se/upload',[],'files[]',file,p,pomfParse); }},
     {name:'POMF', run:function(p){ return xhrUpload('https://pomf.lain.la/upload.php',[],'files[]',file,p,pomfParse); }},
+    {name:'CATBOX', run:function(p){ return xhrUpload(CATBOX_API,[['reqtype','fileupload']],'fileToUpload',file,null,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }},
+    {name:'0X0ST', run:function(p){ return xhrUpload(XZERO_API,[],'file',file,null,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }},
     {name:'TMPFILES', run:function(p){ return xhrUpload(TMPF_API,[],'file',file,null,function(t,res,rej){
       var u=(t&&t.data&&t.data.url)||'';
       if(u) return res(String(u).replace('tmpfiles.org/','tmpfiles.org/dl/'));
       rej(new Error('HTTP BADLINK'));
-    }); }},
-    {name:'CATBOX', run:function(p){ return xhrUpload(CATBOX_API,[['reqtype','fileupload']],'fileToUpload',file,null,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }},
-    {name:'0X0ST', run:function(p){ return xhrUpload(XZERO_API,[],'file',file,null,function(t,res,rej){ if(isLink(t)) return res(String(t)); rej(new Error('HTTP BADLINK')); }); }}
+    }); }}
   ];
   var i=0, tries=0, fails=[];
   function attempt(){
@@ -1627,7 +1635,19 @@ function ensurePanel(){
     '<button id="aknetRef">ОБНОВИТЬ ЛЕНТУ</button>'+
     '<button id="aknetNew">СОЗДАТЬ НОВУЮ СЕТЬ</button>'+
     '<input id="aknetJoin" placeholder="ID чужой базы или ссылка #db=...">'+
-    '<button id="aknetJoinBtn">ПОДКЛЮЧИТЬСЯ К БАЗЕ</button>';
+    '<button id="aknetJoinBtn">ПОДКЛЮЧИТЬСЯ К БАЗЕ</button>'+
+    '<div class="cap" style="margin-top:10px">// МОДЕРАЦИЯ</div>'+
+    '<input id="akmodKey" type="password" placeholder="мастер-ключ модератора">'+
+    '<button id="akmodEnter">ВОЙТИ КАК МОДЕРАТОР</button>'+
+    '<div id="akmodZone" style="display:none">'+
+      '<button id="akmodList">ОБНОВИТЬ СПИСОК РОЛИКОВ</button>'+
+      '<div id="akmodOut" class="st" style="max-height:120px;overflow:auto;white-space:pre-line"></div>'+
+      '<input id="akmodDelId" placeholder="NID ролика для удаления">'+
+      '<button id="akmodDel">🗑 УДАЛИТЬ РОЛИК ИЗ СЕТИ</button>'+
+      '<input id="akmodOld" placeholder="старый ник">'+
+      '<input id="akmodNew" placeholder="новый ник">'+
+      '<button id="akmodRename">ПЕРЕИМЕНОВАТЬ НИК ПО ВСЕЙ БАЗЕ</button>'+
+    '</div>';
   document.body.appendChild(panel);
   panel.querySelector('#aknetInv').onclick=function(){ if(!N.dbId) return toast('СНАЧАЛА СОЗДАЙТЕ ИЛИ ПОДКЛЮЧИТЕ БАЗУ'); copy(baseHref()+'#db='+encodeURIComponent(N.dbId),'ССЫЛКА-ПРИГЛАШЕНИЕ СКОПИРОВАНА'); };
   panel.querySelector('#aknetRef').onclick=function(){ if(!N.dbId) return toast('СЕТЬ НЕ ПОДКЛЮЧЕНА'); toast('ОБНОВЛЯЮ ЛЕНТУ...'); pull(false); };
@@ -1638,6 +1658,76 @@ function ensurePanel(){
     if(!id) return toast('ВВЕДИТЕ ID БАЗЫ');
     N.dbId=id; try{ localStorage.setItem('ak_net_db',id); }catch(e){}
     netPanelStatus(); pull(true); toast('БАЗА ПОДКЛЮЧЕНА');
+  };
+  var modOk=false;
+  panel.querySelector('#akmodEnter').onclick=function(){
+    if(!N.dbId) return toast('СЕТЬ НЕ ПОДКЛЮЧЕНА');
+    var key=panel.querySelector('#akmodKey').value;
+    if(!key) return toast('ВВЕДИТЕ МАСТЕР-КЛЮЧ');
+    apiGet(N.dbId).then(function(g){
+      var db=g.d||{};
+      if(!db.mod||!db.mod.salt||!db.mod.hash){
+        if(!confirm('МОДЕРАТОРА В ЭТОЙ СЕТИ ЕЩЁ НЕТ. НАЗНАЧИТЬ ВАС, ЗАПИСАВ ХЭШ ЭТОГО КЛЮЧА В БАЗУ? ЗАПОМНИ КЛЮЧ — ВОССТАНОВИТЬ ЕГО НЕВОЗМОЖНО.')) return;
+        var salt='S'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+        db.mod={salt:salt,hash:akSha256(salt+':'+key)};
+        apiPut(N.dbId,db).then(function(){
+          modOk=true; openZone(); toast('МОДЕРАТОР НАЗНАЧЕН — КЛЮЧ ПРИНЯТ');
+        }).catch(function(e){ toast('БАЗА НЕ ПРИНЯЛА КЛЮЧ: '+((e&&e.message)||'ошибка')); });
+        return;
+      }
+      if(akSha256(db.mod.salt+':'+key)===db.mod.hash){ modOk=true; openZone(); toast('ДОСТУП МОДЕРАТОРА ОТКРЫТ'); }
+      else toast('КЛЮЧ НЕВЕРНЫЙ');
+    }).catch(function(e){ toast('БАЗА НЕДОСТУПНА: '+((e&&e.message)||'нет ответа')); });
+  };
+  function openZone(){
+    panel.querySelector('#akmodKey').value='';
+    panel.querySelector('#akmodZone').style.display='block';
+    panel.querySelector('#akmodList').click();
+  }
+  function modList(){
+    if(!modOk) return;
+    apiGet(N.dbId).then(function(g){
+      var vs=(g.d&&Array.isArray(g.d.videos))?g.d.videos:[];
+      panel.querySelector('#akmodOut').textContent = vs.length
+        ? vs.map(function(x,i){ return (i+1)+'. '+(x.nid||'?')+' — «'+(x.title||'без названия')+'» // '+(x.channel||'?'); }).join('\n')
+        : 'СЕТЬ ПУСТА';
+    }).catch(function(e){ toast('СПИСОК НЕ ПРОЧИТАН: '+((e&&e.message)||'ошибка')); });
+  }
+  panel.querySelector('#akmodList').onclick=modList;
+  panel.querySelector('#akmodDel').onclick=function(){
+    if(!modOk) return;
+    var id=panel.querySelector('#akmodDelId').value.trim();
+    if(!id) return toast('ВВЕДИТЕ NID РОЛИКА');
+    if(!confirm('УДАЛИТЬ РОЛИК '+id+' ИЗ СЕТИ? У ВСЕХ ПОСЕТИТЕЛЕЙ ОН ПРОПАДЁТ ПРИ БЛИЖАЙШЕМ ОБНОВЛЕНИИ. ОТМЕНИТЬ НЕЛЬЗЯ.')) return;
+    AK_NET.removeRec(id,function(ok){
+      if(ok){
+        var ix=VIDEOS.findIndex(function(x){ return String(x.net)===id; });
+        if(ix>=0) VIDEOS.splice(ix,1);
+        if(current&&String(current.net)===id){ P.playing=false; cancelAnimationFrame(P.raf); goHome(); }
+        renderChips(); renderGrid(); netPanelStatus();
+        toast('РОЛИК УДАЛЁН ИЗ СЕТИ'); modList();
+      } else toast('БАЗА НЕ ПРИНЯЛА УДАЛЕНИЕ — ПОПРОБУЙ ЕЩЁ РАЗ');
+    });
+  };
+  panel.querySelector('#akmodRename').onclick=function(){
+    if(!modOk) return;
+    var o=panel.querySelector('#akmodOld').value.trim(), n=panel.querySelector('#akmodNew').value.trim();
+    if(!o||!n) return toast('ЗАПОЛНИ СТАРЫЙ И НОВЫЙ НИК');
+    if(o===n) return toast('НИКИ ОДИНАКОВЫЕ');
+    if(!confirm('ПЕРЕИМЕНОВАТЬ «'+o+'» В «'+n+'» ВО ВСЕЙ СЕТИ? КАНАЛЫ, КОММЕНТЫ, ЛАЙКИ И ДИЗЛАЙКИ ПЕРЕПРИВЯЖУТСЯ. ОТМЕНИТЬ НЕЛЬЗЯ.')) return;
+    mutate(function(db){
+      var changed=0;
+      (db.videos||[]).forEach(function(x){
+        if(x.channel===o){ x.channel=n; changed++; }
+        (x.comments||[]).forEach(function(c){ if(c&&c.user===o) c.user=n; });
+        (x.likesList||[]).forEach(function(u,ii){ if(u===o) x.likesList[ii]=n; });
+        (x.dislikesList||[]).forEach(function(u,ii){ if(u===o) x.dislikesList[ii]=n; });
+      });
+      return changed>0;
+    }).then(function(ok){
+      if(ok){ toast('НИК ПЕРЕИМЕНОВАН ВО ВСЕЙ СЕТИ'); modList(); }
+      else toast('НИК «'+o+'» В СЕТИ НЕ НАЙДЕН');
+    }).catch(function(e){ toast('БАЗА НЕ ПРИНЯЛА ПЕРЕИМЕНОВАНИЕ: '+((e&&e.message)||'ошибка')); });
   };
   netPanelStatus();
 }
@@ -2472,6 +2562,7 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.27</b> — 04.12.2026 · 05:27 — ПЕРВАЯ ПУБЛИЧНАЯ ВЕРСИЯ СЕТИ (autenkai.github.io/AUNTENKAI): починен тост плеера (обработчик ошибки звал локальную функцию сетевого скрипта «toast is not defined», теперь зовёт глобальный akToast); tmpfiles отправлен в конец пула хранилищ (Litterbox → Uguu → Pomf → Catbox → 0x0.st → tmpfiles): сервер отдаёт 302-перенаправление, браузер гасит ответ защитой ORB (net::ERR_BLOCKED_BY_ORB) и ролик не играет — теперь это последний запасной хост; плеер при битой tmpfiles-ссылке делает одну повторную попытку с формой /dl/ и честно сообщает «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ» вместо молчаливого 0:00/0:00; в панели сети появился раздел МОДЕРАЦИЯ: мастер-ключ задаётся при первом входе и хранится в базе хэшем (sha256 + соль, восстановлению не подлежит) — модератор видит список всех роликов сети, удаляет любой из них (у всех посетителей пропадёт при ближайшем обновлении ленты) и переименовывает ник по всей базе: каналы, комментарии, лайки и дизлайки перепривязываются к новому нику.</p>
 <p><b>v1.3.25</b> — 04.12.2026 · 02:55 — плеер больше не молчит на чёрном экране: если браузер не может декодировать файл (AVI, MKV, HEVC), на странице просмотра и в тосте появляется точная причина и подсказка «конвертируй в MP4 (H.264)»; предупреждение о таком файле показывается ещё до заливки; набранное в окне публикации название прилипает к локальной карточке сразу и переживает перезагрузку; у восстановленных из браузера роликов без превью кадр снимается заново при старте; удаление своих роликов из сети: кнопка «🗑 УДАЛИТЬ» видна и у сетевого видео, если оно твоё (совпадение ника), с подтверждением — запись вычищается из общей базы у всех посетителей.</p>
 <p><b>v1.3.24</b> — 04.12.2026 · 02:40 — кнопка «ОТКРЫТЬ» в тосте «ВИДЕО ОСТАЛОСЬ ЛОКАЛЬНЫМ» ожила (была мёртвой из-за несуществующей переменной); локальные видео сохраняются в IndexedDB и переживают перезагрузку страницы — F5 больше не съедает ролики, при старте они восстанавливаются вместе с превью и файлом; на странице просмотра у локального видео появилась кнопка «🗑 УДАЛИТЬ» (сетевые защищены); после успешной публикации локальная копия автоматически удаляется из браузера; ошибки хранилищ стали понятными: HTTP 500 — СЕРВЕР ПЕРЕГРУЖЕН, HTTP 429 — СЛИШКОМ ЧАСТО, HTTP 413 — ФАЙЛ СЛИШКОМ БОЛЬШОЙ.</p>
 <p><b>v1.3.23</b> — 03.12.2026 · 23:59 — пул хранилищ вырос до шести (Litterbox → Uguu → Pomf → tmpfiles → Catbox → 0x0.st), паузы между попытками удлинены (2 и 8 секунд), ошибка «ВСЕ ХРАНИЛИЩА ОТКАЗАЛИ» теперь называет всех виновников поимённо; кнопка «ПОВТОРИТЬ» появляется в статусе после отказа; своё превью обрабатывается до заливки и сразу ложится на локальную карточку — видно даже если сеть отказала; «ПОЗЖЕ // ЛОКАЛЬНО» показывает тост с кнопкой «ОТКРЫТЬ» и открывает ролик; локальная карточка гарантированно видна — фильтр ленты сбрасывается на «Все»; на странице просмотра у локального видео появилась кнопка «☁ В СЕТЬ» для повторной публикации; самолечение превью: сетевые ролики без превью снимают кадр с себя и записывают его в базу.</p> <p><b>v1.3.22</b> — 03.12.2026 · 23:40 — хранилища (Litterbox → Catbox → tmpfiles → 0x0.st) пробуются дважды с паузами 1,5 и 4 секунды: быстрые заливки подряд больше не валят публикацию, в статусе видно, какой хост грузится и на какой попытке, итоговая ошибка называет последнюю ответку; после публикации тост «ОПУБЛИКОВАНО В СЕТИ ATK ✔» получил кнопку «ОТКРЫТЬ» — открывает только что загруженный ролик; локальное видео больше не теряется молча: если браузер не смог прочитать файл, снять кадр или ответить за 8 секунд, карточка всё равно создаётся (без превью, с 📼) и публикуется как обычно.</p>
