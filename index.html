@@ -1764,8 +1764,7 @@ function init(){
     try{ localStorage.setItem('ak_net_db',q.db); }catch(e){}
     N.pendingV=q.v||null;
   } else {
-    try{ N.dbId=localStorage.getItem('ak_net_db')||''; }catch(e){ N.dbId=''; }
-  if(!N.dbId) toast('СЕТЬ НЕ ПОДКЛЮЧЕНА: ВВЕДИТЕ ID В ПАНЕЛИ СЕТИ ИЛИ ОТКРОЙТЕ ССЫЛКУ-ПРИГЛАЩЕНИЕ');
+    try{ N.dbId=localStorage.getItem('ak_net_db')||'tx:aae4fbd5-75be-ee4a-6c96-80ab24fba0d5'; }catch(e){ N.dbId='tx:aae4fbd5-75be-ee4a-6c96-80ab24fba0d5'; }
   }
   netPanelStatus();
   netBootstrap();
