@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<!-- ATK-1.3.31 -->
+<!-- ATK-1.3.35 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <!-- AK-FROZEN: r5 | shas: f12944b;b0e37a6;1a1e83d;43196ca;696519a;a7684b1;620980d -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AUNTENKAI 阿吽騰会</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23161616'/><path d='M23 18 L48 32 L23 46 Z' fill='%23ff2e88'/><rect x='14' y='50' width='24' height='4' rx='2' fill='%2300e8d1'/></svg>">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; font-family:'Comic Sans MS','Segoe UI',Arial,sans-serif; }
   :root {
@@ -233,7 +234,21 @@
 
   @media (max-width:640px){ .grid{grid-template-columns:1fr;} header{padding:8px 10px;}
     .addvid{padding:9px 8px;} .vol{width:48px;} }
-  </style>
+  
+  /* плашка хостов и окно выбора источника (v1.3.35) */
+  .aknet-hosts{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;}
+  .aknet-pill{font-size:11px;padding:3px 8px;border:1px solid var(--bg3);border-radius:10px;color:var(--text2);}
+  .aknet-try{border-color:var(--yellow);color:var(--yellow);animation:akPulse 1.2s infinite;}
+  .aknet-ok{border-color:#39d353;color:#39d353;}
+  .aknet-fail{border-color:var(--pink);color:var(--pink);opacity:.75;}
+  @keyframes akPulse{50%{opacity:.55}}
+  #akPick{position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);}
+  #akPick .box{background:var(--panel);border:1px solid var(--pink);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:10px;min-width:280px;max-width:90vw;}
+  #akPick .cap{color:var(--pink);font-weight:bold;letter-spacing:.5px;}
+  #akPick button{cursor:pointer;border:1px solid var(--pink);background:transparent;color:var(--text);padding:10px 12px;border-radius:8px;font-size:14px;}
+  #akPick button:hover{background:var(--pink);color:#12091c;}
+  #akPick .close{border-color:var(--bg3);color:var(--text2);}
+</style>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -456,8 +471,8 @@ vid.addEventListener("error", function(){
       : u.replace('tmpfiles.org/','tmpfiles.org/dl/');
     if(alt !== u){ vid.src = alt; try{ vid.load(); }catch(e){} return; }
   }
-  if(!current._inlineRetried && current._altSrc){
-    current._inlineRetried = true;
+  if(current.net && !current._diskRetried && current._altSrc && current._altSrc !== vid.getAttribute('src')){
+    current._diskRetried = true;
     vid.src = current._altSrc; try{ vid.load(); }catch(e){}
     return;
   }
@@ -504,7 +519,7 @@ function openVideo(id){
     P.real = true; P.dur = parseDur(current.dur);
     vid.style.display = "block";
     var _ovId = String(current.id), _ovSrc = current.realSrc;
-    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href,alt,err){ if(current && String(current.id)===_ovId){ vid.src = href; current._altSrc = alt||null; current._inlineRetried = false; if(err) akToast('ДИСК: '+err); } });
+    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href, alt){ if(current && String(current.id)===_ovId){ current._altSrc = alt||null; if(href) vid.src = href; } });
     else vid.src = current.realSrc;
   } else {
     P.dur = parseDur(current.dur);
@@ -736,7 +751,34 @@ function drawFake(t){
 function pickVideo(){
   const u=(window.AK_AUTH&&window.AK_AUTH.cur)?window.AK_AUTH.cur():null;
   if(!u){ akToast("ДОСТУП ЗАПРЕЩЁН: ЗАГРУЗКА ТОЛЬКО ДЛЯ ЗАРЕГИСТРИРОВАННЫХ ОПЕРАТОРОВ"); if(window.AK_AUTH&&window.AK_AUTH.open)window.AK_AUTH.open(); return; }
-  if(window.openSrcModal) window.openSrcModal(); else $("fileInput").click();
+  akPickChoice();
+}
+function akPickChoice(){
+  var old=document.getElementById('akPick'); if(old) old.remove();
+  var o=document.createElement('div'); o.id='akPick';
+  o.innerHTML='<div class="box">'+
+    '<div class="cap">// ОТКУДА ВИДЕО?</div>'+
+    '<button id="akPickFile">📁 ЗАГРУЗИТЬ ФАЙЛ С КОМПЬЮТЕРА</button>'+
+    '<button id="akPickDisk">☁ С ЯНДЕКС ДИСКА (ССЫЛКА)</button>'+
+    '<button class="close" id="akPickClose">ОТМЕНА</button>'+
+    '</div>';
+  document.body.appendChild(o);
+  o.querySelector('#akPickFile').onclick=function(){ o.remove(); $("fileInput").click(); };
+  o.querySelector('#akPickDisk').onclick=function(){ o.remove(); akPublishByLink(); };
+  o.querySelector('#akPickClose').onclick=function(){ o.remove(); };
+  o.onclick=function(e){ if(e.target===o) o.remove(); };
+}
+function akPublishByLink(){
+  var my=(typeof nick==='function'&&nick())||'Вы';
+  var v={id:'u'+Date.now(),title:'Видео по ссылке',channel:my,subs:'это вы',emoji:'☁',bg:'#3d1d5c',
+    views:'1 просмотр',ago:'только что',dur:'',cat:'Сеть',likes:0,img:null,ava:null,realSrc:'',
+    desc:'Видео, опубликованное по внешней ссылке.',comments:[],_linkOnly:true};
+  VIDEOS.unshift(v);
+  if(typeof ensureCat==='function') ensureCat();
+  if(typeof renderChips==='function') renderChips();
+  if(typeof activeCat!=='undefined'&&activeCat!=='Все'&&activeCat!=='Сеть') activeCat='Все';
+  if(typeof renderGrid==='function') renderGrid();
+  showModal(v);
 }
 function handleFile(inp){
   const f = inp.files[0];
@@ -1095,7 +1137,7 @@ function mutate(fn,attempts){
       var db=g.d;
       if(!db||!Array.isArray(db.videos)) db={v:1,apps:'ATK',videos:[]};
       var changed=fn(db);
-      if(!changed){ N.db=db; pullSoon(); return true; }
+      if(!changed){ N.db=db; pullSoon(); return false; }
       return apiPut(N.dbId,db).then(function(){ N.db=db; pullSoon(); return true; });
     }).catch(function(e){
       var m=(e&&e.message)||'';
@@ -1175,23 +1217,19 @@ function uploadToStore(file,onProg,onNote,onHost){
   var i=0, tries=0, fails=[];
   function attempt(){
     if(i>=hosts.length){
-      console.warn('[NET] отказ пула:',fails);
-      return Promise.reject(new Error('ВСЕ ХРАНИЛИЩА ОТКАЗАЛИ'));
+      return Promise.reject(new Error('ВСЕ ХРАНИЛИЩА ОТКАЗАЛИ — ПОДОЖДИ ПАРУ МИНУТ ИЛИ ВСТАВЬ ПРЯМУЮ ССЫЛКУ НА ВИДЕО (Я.Диск или mp4)'));
     }
     if(onNote) onNote('ХРАНИЛИЩЕ '+hosts[i].name+' // ПОПЫТКА '+(tries+1)+' ('+(i+1)+' ИЗ '+hosts.length+')');
     if(onHost) onHost(hosts[i].name,'try');
     var hp=function(p){ if(onProg) onProg(p, hosts[i].name); };
-    return hosts[i].run(hp).then(function(u){ if(onHost) onHost(hosts[i].name,'ok'); return u; }).catch(function(e){
+    return hosts[i].run(hp).then(function(link){ if(onHost) onHost(hosts[i].name,'ok'); return link; }).catch(function(e){
       var m=(e&&e.message)||'';
       console.warn('[NET] хост '+hosts[i].name+' не принял файл: '+m);
       fails.push(hosts[i].name+': '+m);
-      if(onHost) onHost(hosts[i].name,'fail');
-      var m=(e&&e.message)||'';
-      console.warn('[NET] хост '+hosts[i].name+' не принял файл: '+m);
-      fails.push(hosts[i].name+': '+m);
-      if(m==='NETWORK'){ i++; tries=0; return attempt(); }
+      if(m==='NETWORK'){ if(onHost) onHost(hosts[i].name,'fail'); i++; tries=0; return attempt(); }
       tries++;
       if(tries<2) return sleep(2000).then(function(){ return attempt(); });
+      if(onHost) onHost(hosts[i].name,'fail');
       tries=0; i++;
       return sleep(8000).then(function(){ return attempt(); });
     });
@@ -1405,21 +1443,24 @@ window.openVideo=(function(orig){ return function(){
 var _srcCache={};
 function isDiskLink(u){ return /^https?:\/\//i.test(u)&&/(yadi\.sk|disk\.yandex\.)/i.test(u); }
 window.AK_NET.resolveSrc=function(u,cb){
-  if(!u) return cb(u,null,null);
-  if(!isDiskLink(u)) return cb(u,null,null);
+  if(!u) return cb(u);
+  if(!isDiskLink(u)) return cb(u);
   var c=_srcCache[u];
-  if(c&&(Date.now()-c.ts)<30*60*1000) return cb(c.href,c.alt||null,null);
+  if(c&&(Date.now()-c.ts)<30*60*1000) return cb(c.href,c.alt);
   fetch('https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='+encodeURIComponent(u))
     .then(function(r){ return r.json(); })
     .then(function(j){
       var href=j&&j.href;
-      if(!href) throw new Error('ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — НАЖМИ «ПОДЕЛИТЬСЯ» НА ФАЙЛЕ, ЧТОБЫ ОН БЫЛ ПУБЛИЧНЫМ');
-      var alt=href.indexOf('disposition=attachment')>=0?href.replace('disposition=attachment','disposition=inline'):null;
-      _srcCache[u]={href:href,alt:alt,ts:Date.now()};
-      cb(alt||href,alt,null);
+      if(!href) throw new Error('ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — ПРОВЕРЬ, ЧТО ВИДЕО ОПУБЛИКОВАНО ПО ССЫЛКЕ');
+      /* disposition=attachment — приказ «только скачивать», браузер отказывается
+         воспроизводить такой ответ в <video>. Пробуем inline, запас — исходная href. */
+      var inline=/disposition=attachment/.test(href)?href.replace('disposition=attachment','disposition=inline'):null;
+      _srcCache[u]={href:inline||href,alt:href,ts:Date.now()};
+      cb(inline||href, href);
     })
-    .catch(function(){
-      cb(u,null,'БРАУЗЕР НЕ ПУСТИЛ ЗАПРОС К ДИСКУ (CORS) ИЛИ НЕТ ИНТЕРНЕТА');
+    .catch(function(e){
+      if(typeof akToast==='function') akToast(e&&e.message?('ДИСК ОТВЕТИЛ: '+e.message):'БРАУЗЕР НЕ ПУСТИЛ ЗАПРОС К ДИСКУ (CORS)');
+      cb(null);
     });
 };
 
@@ -1441,6 +1482,7 @@ function ensureModal(){
     '<label>ИЛИ ССЫЛКА НА ВИДЕО (ЯНДЕКС ДИСК ИЛИ ПРЯМОЙ MP4)</label><input id="aknetLink" placeholder="https://disk.yandex.ru/... или .mp4">'+
     '<label>СВОЁ ПРЕВЬЮ (НЕОБЯЗАТЕЛЬНО)</label><input id="aknetPrev" type="file" accept="image/*">'+
     '<div class="aknet-note">Без ссылки файл уйдёт в хранилище Litterbox (прямая ссылка, живёт 72 часа). Со ссылкой — видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Публикуйте только своё видео.</div>'+
+    '<div class="aknet-hosts" id="aknetHosts"></div>'+
     '<div class="aknet-prog"><div class="aknet-bar" id="aknetBar"></div></div>'+
     '<div class="aknet-status" id="aknetStatus"></div>'+
     '<div class="aknet-row">'+
@@ -1450,7 +1492,11 @@ function ensureModal(){
   '</div>';
   document.body.appendChild(modal);
   modal.querySelector('.aknet-back').onclick=hideModal;
-  modal.querySelector('#aknetSkip').onclick=function(){ hideModal(); akToastAction('ВИДЕО ОСТАЛОСЬ ЛОКАЛЬНЫМ','ОТКРЫТЬ',function(){ openVideo(modal.dataset.vid); }); };
+  modal.querySelector('#aknetSkip').onclick=function(){
+    var vv=VIDEOS.find(function(x){ return String(x.id)===String(modal.dataset.vid); });
+    if(vv&&vv._linkOnly&&!vv.net){ modal.dataset.stub=vv.id; hideModal(); return; }
+    hideModal(); akToastAction('ВИДЕО ОСТАЛОСЬ ЛОКАЛЬНЫМ','ОТКРЫТЬ',function(){ openVideo(modal.dataset.vid); });
+  };
   modal.querySelector('#aknetGo').onclick=doPublish;
   modal.querySelector('#aknetTitle').addEventListener('input',function(){
     var vv=VIDEOS.find(function(x){ return String(x.id)===String(modal.dataset.vid); });
@@ -1474,11 +1520,20 @@ function showModal(v){
   if(m.querySelector('#aknetPrev')) m.querySelector('#aknetPrev').value='';
   m.querySelector('#aknetBar').style.width='0%';
   m.querySelector('#aknetStatus').textContent='';
+  if(m.querySelector('#aknetHosts')) m.querySelector('#aknetHosts').innerHTML='';
   m.querySelector('#aknetGo').disabled=false;
   m.style.display='flex';
   m.dataset.vid=String(v.id);
 }
-function hideModal(){ if(modal) modal.style.display='none'; }
+function hideModal(){
+  if(!modal) return;
+  modal.style.display='none';
+  var sid=modal.dataset.stub; delete modal.dataset.stub;
+  if(sid){
+    var ix=VIDEOS.findIndex(function(x){ return String(x.id)===String(sid)&&x._linkOnly&&!x.net; });
+    if(ix>=0){ VIDEOS.splice(ix,1); if(typeof renderGrid==='function') renderGrid(); }
+  }
+}
 function verifyPublished(rec,attempts){
   var check=function(at){
     return apiGet(N.dbId).then(function(g){
@@ -1505,37 +1560,6 @@ function verifyPublished(rec,attempts){
   };
   return check(0);
 }
-function mkHostStrip(anchor){
-  if(!document.getElementById('ak-hoststrip')){
-    var s=document.createElement('style'); s.id='ak-hoststrip';
-    s.textContent='.akhoststrip{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}'
-      +'.akhost{font:10px/1.4 monospace;letter-spacing:.5px;padding:4px 8px;border:1px solid #3a3a3a;color:#777;display:flex;gap:6px;align-items:center;background:#111}'
-      +'.akhost i{font-style:normal}'
-      +'.akhost.try{border-color:#ffd23f;color:#ffd23f}'
-      +'.akhost.try i{color:#ffd23f;animation:akhostspin 1s linear infinite}'
-      +'.akhost.fail{border-color:#e5484d;color:#e5484d}'
-      +'.akhost.ok{border-color:#3fb950;color:#3fb950}'
-      +'@keyframes akhostspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}';
-    document.head.appendChild(s);
-  }
-  var names=['LITTERBOX','UGUU','POMF','CATBOX','0X0ST'];
-  var el=document.createElement('div'); el.className='akhoststrip';
-  var cells={};
-  names.forEach(function(n){
-    var c=document.createElement('span'); c.className='akhost';
-    c.innerHTML='<b>'+n+'</b><i>·</i>';
-    el.appendChild(c); cells[n]=c;
-  });
-  if(anchor&&anchor.parentNode) anchor.parentNode.insertBefore(el,anchor);
-  return { el:el, set:function(n,s){
-    var c=cells[n]; if(!c) return;
-    var ic=c.querySelector('i');
-    c.classList.remove('try','fail','ok');
-    if(s==='try'){ c.classList.add('try'); ic.textContent='\u27f3'; }
-    if(s==='fail'){ c.classList.add('fail'); ic.textContent='\u2715'; }
-    if(s==='ok'){ c.classList.add('ok'); ic.textContent='\u2714'; }
-  } };
-}
 function doPublish(){
   var m=modal, vid=VIDEOS.find(function(x){ return String(x.id)===String(m.dataset.vid); });
   if(!vid) return;
@@ -1544,16 +1568,14 @@ function doPublish(){
   var desc=m.querySelector('#aknetDesc').value.trim();
   var cat=m.querySelector('#aknetCat').value;
   var lk=m.querySelector('#aknetLink')?m.querySelector('#aknetLink').value.trim():'';
+  if(!lk&&!vid._file) return;
   if(lk&&(/^(file:|blob:)/i.test(lk)||/\/(localhost|127\.0\.0\.1)/i.test(lk))){
     m.querySelector('#aknetStatus').textContent='ЭТА ССЫЛКА РАБОТАЕТ ТОЛЬКО НА ТВОЁМ КОМПЬЮТЕРЕ — ЗАЛИЙ РОЛИК НА ЯНДЕКС ДИСК ИЛИ CATBOX.MOE И ВСТАВЬ ПУБЛИЧНУЮ ССЫЛКУ'; return; }
-  if(!lk&&!vid._file){ m.querySelector('#aknetStatus').textContent='ВСТАВЬ ССЫЛКУ НА ВИДЕО ИЛИ ВЫБЕРИ ФАЙЛ'; return; }
   var NET_LIMIT=1000*1024*1024; /* лимит авто-хранилища (Litterbox); при подключении релея Catbox заменить на 200*1024*1024 */
   if(!lk&&vid._file&&vid._file.size>NET_LIMIT){
     m.querySelector('#aknetStatus').textContent='ФАЙЛ СЛИШКОМ БОЛЬШОЙ ДЛЯ ХРАНИЛИЩА (ЛИМИТ 1 ГБ) // ВАРИАНТ: ЗАЛИЙ НА ЯНДЕКС ДИСК ИЛИ CATBOX.MOE И ВСТАВЬ ССЫЛКУ ВЫШЕ'; return; }
   var btn=m.querySelector('#aknetGo'), bar=m.querySelector('#aknetBar'), st=m.querySelector('#aknetStatus');
   btn.disabled=true; btn.textContent='ОПУБЛИКОВАТЬ';
-  var strip=null;
-  function hostUI(n,s){ if(strip) strip.set(n,s); }
   var my=nick()||'Вы';
   var pfEarly=m.querySelector('#aknetPrev');
   var pfFileEarly=pfEarly&&pfEarly.files&&pfEarly.files[0];
@@ -1569,14 +1591,15 @@ function doPublish(){
     likes:0, likesList:[], views:1, created:Date.now(), src:null, thumb:null,
     bg:'#3d1d5c', emoji:'📡', comments:[] };
   st.textContent= (lk ? 'СЕТЬ // ПУБЛИКАЦИЯ ПО ССЫЛКЕ...' : 'СЕТЬ // ЗАГРУЗКА ФАЙЛА 0%') + (!vid.img && !lk ? ' // ВНИМАНИЕ: БРАУЗЕР НЕ СМОГ СВЕРНУТЬ КАДР ЭТОГО ФАЙЛА — ВИДЕО МОЖЕТ НЕ ИГРАТЬ, КОНВЕРТИРУЙ В MP4 (H.264)' : '');
-  preThumb.then(function(){
-    if(!lk) strip=mkHostStrip(bar);
-    return lk ? Promise.resolve(lk) : uploadToStore(vid._file,function(p,host){ bar.style.width=p+'%'; st.textContent='ХРАНИЛИЩЕ '+(host||'')+' // ЗАГРУЗКА '+p+'%'; },function(msg){ st.textContent=msg; },hostUI);
-  })
+  if(!lk){
+    var hp=m.querySelector('#aknetHosts');
+    if(hp) hp.innerHTML=['LITTERBOX','UGUU','POMF','CATBOX','0X0ST'].map(function(h){ return '<span class="aknet-pill" data-host="'+h+'">'+h+'</span>'; }).join('');
+  }
+  preThumb.then(function(){ return (lk ? Promise.resolve(lk) : uploadToStore(vid._file,function(p,host){ bar.style.width=p+'%'; st.textContent='ХРАНИЛИЩЕ '+(host||'')+' // ЗАГРУЗКА '+p+'%'; },function(msg){ st.textContent=msg; },function(hn,sst){ var el=m.querySelector('.aknet-pill[data-host="'+hn+'"]'); if(!el) return; el.className='aknet-pill aknet-'+sst; el.textContent=(sst==='ok'?'✔ ':sst==='fail'?'✕ ':'◌ ')+hn; })); })
   .then(function(link){
     rec.src=link;
     rec.expiresAt= lk ? null : Date.now()+72*3600*1000;
-    if(!rec.thumb){
+    if(!rec.thumb&&vid.img){
       st.textContent='ПРЕВЬЮ // СЖАТИЕ...';
       return shrinkThumb(vid.img).then(function(t){ rec.thumb=t; return link; });
     }
@@ -1594,6 +1617,7 @@ function doPublish(){
     vid.net=rec.nid; vid.realSrc=rec.src; vid.cat=rec.cat; vid.channel=my; vid.expiresAt=rec.expiresAt;
     vid.likes=0; vid.likesList=[]; vid.views='1 просмотр'; vid.desc=desc||vid.desc;
     ensureCat(); renderChips(); renderGrid();
+    if(modal) delete modal.dataset.stub;
     hideModal();
     var pubId=vid.id; akToastAction('ОПУБЛИКОВАНО В СЕТИ ATK ✔','ОТКРЫТЬ',function(){ openVideo(pubId); });
     apiGet(N.dbId).then(function(g){ try{ var w=new TextEncoder().encode(JSON.stringify(g.d||{})).length; toast('БАЗА // ЗАПИСЬ '+(w/1024).toFixed(1)+' ИЗ 12 КБ'); }catch(e){} }).catch(function(){});
@@ -1601,9 +1625,7 @@ function doPublish(){
     netPanelStatus();
   })
   .catch(function(e){
-    var em=(e&&e.message)||'';
-    if(/^ВСЕ ХРАНИЛИЩА/.test(em)) st.textContent='ОШИБКА: ВСЕ ХРАНИЛИЩА ОТКАЗАЛИ. ПОДОЖДИ ПАРУ МИНУТ ИЛИ ВСТАВЬ ПРЯМУЮ ССЫЛКУ НА ВИДЕО (Я.Диск или mp4).';
-    else st.textContent='ОШИБКА: '+netMsg(e);
+    st.textContent='ОШИБКА: '+netMsg(e);
     btn.disabled=false; btn.textContent='ПОВТОРИТЬ';
   });
 }
@@ -1754,7 +1776,7 @@ function ensurePanel(){
         if(current&&String(current.net)===id){ P.playing=false; cancelAnimationFrame(P.raf); goHome(); }
         renderChips(); renderGrid(); netPanelStatus();
         toast('РОЛИК УДАЛЁН ИЗ СЕТИ'); modList();
-      } else toast('БАЗА НЕ ПРИНЯЛА УДАЛЕНИЕ — ПОПРОБУЙ ЕЩЁ РАЗ');
+      } else toast('РОЛИК С ТАКИМ NID В СЕТИ НЕ НАЙДЕН — NID СМОТРИ В СПИСКЕ РОЛИКОВ (НЕ ПУТАЙ С ID СЕТИ)');
     });
   };
   panel.querySelector('#akmodRename').onclick=function(){
@@ -2609,6 +2631,10 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.35</b> — 04.12.2026 · 11:40 — у сайта появился значок (favicon): встроенный SVG — тёмная плашка с розовым треугольником воспроизведения и бирюзовой чертой в стиле фасок превью, ничего не грузится извне; при нажатии «+ Видео» сначала окно выбора: «ЗАГРУЗИТЬ ФАЙЛ С КОМПЬЮТЕРА» или «С ЯНДЕКС ДИСКА (ССЫЛКА)» — публикация по ссылке теперь работает и без локального файла (заглушка-карточка сама удаляется, если окно закрыть без публикации); техническая простыня ошибок заливки заменена плашкой хостов: LITTERBOX · UGUU · POMF · CATBOX · 0X0ST — жёлтый пульс = грузим, зелёная ✔ = принял, красный ✕ = отказал; детали в консоль, пользователю — одно человеческое сообщение при полном отказе; примечание: сборки v1.3.33 и v1.3.34 не долетели до публикации (потерялись при пересборке файла), их содержимое восстановлено в этой версии — честная модерация и переписывание disposition=attachment → inline на месте.
+<p><b>v1.3.34</b> — 04.12.2026 · 11:20 — планировались плашка хостов и окно выбора источника при «+ Видео»; сборка потерялась при пересборке файла, фичи вошли в v1.3.35.
+<p><b>v1.3.33</b> — 04.12.2026 · 11:00 — честная модерация: механизм записи в сеть (mutate) возвращал «успех» даже когда ничего не изменил — удаление несуществующего NID докладывало «РОЛИК УДАЛЁН» (пользователь вставил ID сети вместо NID, и сеть отрапортовала успех на пустом месте); теперь «ничего не изменилось» значит «не найдено», сообщение удаления объясняет разницу между NID ролика и ID сети.
+<p><b>v1.3.32</b> — 04.12.2026 · 10:40 — дисковые ссылки получили запасную попытку: прямые ссылки downloader.disk.yandex.ru приходят с disposition=attachment (приказ «только скачивать»), и браузер отказывается воспроизводить такой ответ в &lt;video&gt; — классическая болезнь облачных дисков; конвертер теперь переписывает disposition в inline и кеширует оба варианта: сначала пробуется inline, при отказе — исходная attachment-ссылка, и только потом честная ошибка; при сбое запроса к API Диска тост называет точную причину (не опубликован, CORS) вместо подсовывания страницы Диска в плеер.</p>
 <p><b>v1.3.31</b> — 04.12.2026 · 10:05 — модерация ожила: код панели сети звал закрытую функцию akSha256, живущую внутри скрипта авторизации (та же болезнь, что у тоста в v1.3.27), поэтому назначение модератора падало с «БАЗА НЕДОСТУПНА: AKSHA256 IS NOT DEFINED»; хэширование идёт через официальный шлюз window.AK_AUTH.sha, при недоступности модуля — понятная ошибка вместо молчания; важно: до этой версии модератор ни разу не записывался в базу — ключ задаётся заново.</p>
 <p><b>v1.3.30</b> — 04.12.2026 · 09:00 — дисковые ролики снова играют: у плеера был атрибут crossOrigin="anonymous", нужный для захвата кадров превью, но downloader.disk.yandex.ru не отдаёт CORS-заголовки — с ним браузер запрещал даже начать загрузку файла, и плеер кричал «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ» на живой файл; воспроизведение идёт без crossOrigin, съёмка кадра для превью выделена в отдельную тихую попытку: удалась — превью на карточке, не удалась — карточка живёт с заглушкой-тарелкой, но ролик играет.</p>
 <p><b>v1.3.29</b> — 04.12.2026 · 07:15 — плеер перестал молча подсовывать страницу Диска вместо видео: при неудаче запроса к облачному API Диска (файл не опубликован, CORS) плеер получал HTML вместо MP4 и кричал общее «ХРАНИЛИЩЕ НЕ ОТДАЛО ФАЙЛ», съедая настоящую причину; теперь конвертер сообщает точную причину тостом и в заголовке страницы просмотра: что ответил Диск, опубликован ли файл, пускает ли браузер запрос (CORS); у дисковых ссылок собственное сообщение об ошибке вместо «перезалей ролик».</p>
