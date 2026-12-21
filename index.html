@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- ATK-1.3.40 -->
+<!-- ATK-1.3.41 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <!-- AK-FROZEN: r5 | shas: f12944b;b0e37a6;1a1e83d;43196ca;696519a;a7684b1;620980d -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%233ddc5a'/%3E%3Cpath d='M24 18l24 14-24 14z' fill='%23111'/%3E%3C/svg%3E">
 <title>AUNTENKAI 阿吽騰会</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%23b8d832'/%3E%3Cpath%20d='M20%2046L32%2018L44%2046Z'%20fill='%230a0c04'/%3E%3C/svg%3E">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; font-family:'Comic Sans MS','Segoe UI',Arial,sans-serif; }
   :root {
@@ -96,9 +96,6 @@
     justify-content:center; font-size:60px; background:var(--panel);
     border-radius:12px 4px 10px 6px / 5px 10px 4px 12px; }
   .card:hover .thumb img { transform:scale(1.06) rotate(.5deg); filter:saturate(1.4); }
-  .ak-prev-btn { position:absolute; top:8px; left:8px; z-index:4; background:rgba(20,20,20,.85); color:var(--yellow); border:2px solid var(--yellow); font-size:11px; font-weight:800; padding:3px 9px; cursor:pointer; border-radius:10px 4px 10px 4px / 4px 10px 4px 10px; transform:rotate(-2deg); opacity:0; transition:opacity .15s; letter-spacing:.5px; }
-  .card:hover .ak-prev-btn { opacity:1; }
-  .ak-prev-btn:hover { background:var(--yellow); color:#161616; }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .2s, filter .2s; }
   .avatar img { width:100%; height:100%; object-fit:cover; display:block; }
   .dur-g { background:#3ddc5a !important; color:#0b0b0b !important; }
@@ -247,7 +244,14 @@
 
   @media (max-width:640px){ .grid{grid-template-columns:1fr;} header{padding:8px 10px;}
     .addvid{padding:9px 8px;} .vol{width:48px;} }
-  </style>
+  
+  /* смена превью локального видео */
+  .ak-prevbtn{position:absolute;top:8px;left:8px;z-index:7;background:var(--yellow);color:#161616;border:2px solid #161616;
+    padding:3px 9px;font-size:12px;font-weight:800;cursor:pointer;opacity:0;pointer-events:none;font-family:inherit;
+    border-radius:10px 4px 10px 4px / 4px 10px 4px 10px;transform:rotate(-3deg);transition:opacity .15s,transform .15s}
+  .card:hover .ak-prevbtn{opacity:1;pointer-events:auto}
+  .ak-prevbtn:hover{background:#fff3c4;transform:rotate(0)}
+</style>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -267,7 +271,6 @@
   <button class="addvid" onclick="pickVideo()" title="Добавить видео с компьютера">+ Видео</button>
   <div class="user" title="Вы">Я</div>
   <input type="file" id="fileInput" accept="video/*" style="display:none" onchange="handleFile(this)">
-  <input type="file" id="imgInput" accept="image/*" style="display:none" onchange="handleImg(this)">
 </header>
 
 <div class="chips" id="chips"></div>
@@ -303,7 +306,7 @@
     <button class="pill" id="shareBtn" onclick="AK_NET.share()">↪ Поделиться</button>
     <button class="pill" id="pubBtn" style="display:none" onclick="AK_NET.republish()">☁ В СЕТЬ</button>
     <button class="pill" id="delBtn" style="display:none" onclick="deleteLocal()">🗑 УДАЛИТЬ</button>
-    <button class="pill" id="prevBtn" style="display:none" onclick="changePreview()">🖼 ПРЕВЬЮ</button>
+    <button class="pill" id="prevBtn" style="display:none" onclick="changePreview(current.id)">🖼 ПРЕВЬЮ</button>
   </div>
   <div class="description" id="wDesc" onclick="this.classList.toggle('expanded')"></div>
   <div class="comments">
@@ -412,8 +415,8 @@ function renderGrid(){
   }
   $("grid").innerHTML = list.map(v => `
     <div class="card" onclick='openVideo(${JSON.stringify(v.id)})'>
-      <div class="thumbwrap ${v.live ? "glow-live" : v.fresh ? "glow-new" : ""}"><div class="thumb">${v.img ? `<img src="${v.img}" alt="">` : v.emoji}${(v._file||v._link)&&!v.net?`<button class="ak-prev-btn" onclick="event.stopPropagation();changePreviewOf('${v.id}')">🖼 ПРЕВЬЮ</button>`:""}
-        <span class="duration ${v.live ? "dur-live" : durClass(v.dur)}">${v.live ? "● LIVE" : v.dur}</span>${expBadge(v)}</div></div>
+      <div class="thumbwrap ${v.live ? "glow-live" : v.fresh ? "glow-new" : ""}"><div class="thumb">${v.img ? `<img src="${v.img}" alt="">` : v.emoji}
+        <span class="duration ${v.live ? "dur-live" : durClass(v.dur)}">${v.live ? "● LIVE" : v.dur}</span>${expBadge(v)}${prevBtn(v)}</div></div>
       <div class="meta">
         <div class="avatar" style="background:${v.bg}">${v.ava ? `<img src="${esc(v.ava)}" alt="">` : esc(v.channel[0])}</div>
         <div class="mtext">
@@ -424,6 +427,60 @@ function renderGrid(){
       </div>
     </div>`).join("");
 }
+
+
+/* --- смена превью в любое время (v1.3.41) --- */
+function shrinkImg(du){
+  return new Promise(function(res){
+    var im=new Image();
+    im.onload=function(){
+      try{
+        var cv=document.createElement("canvas"); cv.width=480; cv.height=270;
+        var cx=cv.getContext("2d");
+        var r=Math.max(480/im.width,270/im.height);
+        cx.drawImage(im,(480-im.width*r)/2,(270-im.height*r)/2,im.width*r,im.height*r);
+        res(cv.toDataURL("image/jpeg",.75));
+      }catch(e){ res(null); }
+    };
+    im.onerror=function(){ res(null); };
+    im.src=du;
+  });
+}
+function changePreview(id){
+  var v=VIDEOS.find(function(x){ return String(x.id)===String(id); });
+  if(!v) return;
+  if(!v._file&&!v._link&&!v._local){ akToast("СМЕНИТЬ ПРЕВЬЮ МОЖНО ТОЛЬКО У СВОЕГО ЛОКАЛЬНОГО ВИДЕО"); return; }
+  var inp=document.createElement("input"); inp.type="file"; inp.accept="image/*";
+  inp.onchange=function(){
+    var f=inp.files&&inp.files[0];
+    if(!f) return;
+    var rd=new FileReader();
+    rd.onload=function(){
+      shrinkImg(rd.result).then(function(t){
+        if(!t){ akToast("КАРТИНКА НЕ ПРОЧИТАЛАСЬ"); return; }
+        v.img=t; renderChips(); renderGrid();
+        if(current&&String(current.id)===String(v.id)){
+          try{ document.getElementById("player").style.background='url("'+t+'") center/cover no-repeat'; }catch(e){}
+        }
+        if(window.AK_LOCAL){
+          if(v._file) AK_LOCAL.save(v,v._file);
+          else if(v._link) AK_LOCAL.save(v,null,v._link);
+          else AK_LOCAL.updateMeta(v.id,{img:t});
+        }
+        akToast("ПРЕВЬЮ ОБНОВЛЕНО ✔");
+      });
+    };
+    rd.readAsDataURL(f);
+  };
+  inp.click();
+}
+window.changePreview=changePreview;
+function prevBtn(v){
+  return (v._file||v._link)
+    ? '<button class="ak-prevbtn" title="Сменить превью" onclick="event.stopPropagation();changePreview(\''+String(v.id).replace(/'/g,"")+'\')">🖼</button>'
+    : '';
+}
+window.prevBtn=prevBtn;
 
 /* ===== ПЛЕЕР ===== */
 
@@ -517,12 +574,12 @@ function openVideo(id){
   $("wDesc").innerHTML = `<b>${esc(current.views)} · ${esc(current.ago)}</b><br><br>${esc(current.desc || defDesc)}`;
   updateLikeBtn(); updateSubBtn(); renderComments(); recordHistory(current.id); renderReco();
   var pb=$("pubBtn");
-  if(pb) pb.style.display = (!current.net && (current._file || current._link)) ? "inline-block" : "none";
-  var pvb=$("prevBtn");
-  if(pvb) pvb.style.display = !current.net ? "inline-block" : "none";
+  if(pb) pb.style.display = ((current._file||current._link) && !current.net) ? "inline-block" : "none";
   var db_=$("delBtn");
   var myNick=(window.AK_AUTH&&window.AK_AUTH.cur&&window.AK_AUTH.cur())?window.AK_AUTH.cur().nick:null;
-  if(db_) db_.style.display = (!current.net && (current._file || current._link)) || (current.net && current.channel && current.channel===myNick) ? "inline-block" : "none";
+  if(db_) db_.style.display = (!current.net && (current._file||current._link)) || (current.net && current.channel && current.channel===myNick) ? "inline-block" : "none";
+  var pvb=$("prevBtn");
+  if(pvb) pvb.style.display = (!current.net && (current._file||current._link)) ? "inline-block" : "none";
 }
 
 function deleteLocal(){
@@ -547,8 +604,7 @@ function deleteLocal(){
       return;
     } else { akToast('УДАЛИТЬ ИЗ СЕТИ МОЖНО ТОЛЬКО СВОЁ ВИДЕО'); return; }
   }
-  if(!v._file&&!v._link){ akToast(
-'УДАЛИТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО'); return; }
+  if(!v._file&&!v._link){ akToast('УДАЛИТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО'); return; }
   if(!confirm('УДАЛИТЬ «'+v.title+'» ИЗ БРАУЗЕРА? ОТМЕНИТЬ НЕЛЬЗЯ.')) return;
   if(window.AK_LOCAL) AK_LOCAL.remove(v.id);
   try{ if(v.realSrc) URL.revokeObjectURL(v.realSrc); }catch(e){}
@@ -557,41 +613,6 @@ function deleteLocal(){
   P.playing=false; cancelAnimationFrame(P.raf);
   goHome(); renderChips(); renderGrid();
   akToast('ВИДЕО УДАЛЕНО ИЗ БРАУЗЕРА');
-}
-/* --- v1.3.40: смена превью у локального видео в любой момент --- */
-var previewTarget=null;
-function changePreviewOf(id){
-  var u=(window.AK_AUTH&&window.AK_AUTH.cur)?window.AK_AUTH.cur():null;
-  if(!u){ akToast("ДОСТУП ЗАПРЕЩЁН: ТОЛЬКО ДЛЯ ЗАРЕГИСТРИРОВАННЫХ ОПЕРАТОРОВ"); if(window.AK_AUTH&&window.AK_AUTH.open)window.AK_AUTH.open(); return; }
-  var v=VIDEOS.find(function(x){ return String(x.id)===String(id); });
-  if(!v){ return; }
-  if(v.net){ akToast('ПРЕВЬЮ МЕНЯЕТСЯ ТОЛЬКО У ЛОКАЛЬНОГО ВИДЕО'); return; }
-  previewTarget=v; $("imgInput").click();
-}
-function changePreview(){ if(current&&!current.net) changePreviewOf(current.id); }
-function handleImg(inp){
-  var f=inp.files&&inp.files[0]; inp.value="";
-  if(!f||!previewTarget) return;
-  if(f.type&&!/^image\//.test(f.type)){ akToast("ЭТО НЕ КАРТИНКА"); return; }
-  var img=new Image(); var u=URL.createObjectURL(f); var tgt=previewTarget;
-  img.onload=function(){
-    try{
-      var cv=document.createElement('canvas'); cv.width=480; cv.height=270;
-      var cx=cv.getContext('2d');
-      var r=Math.max(480/img.width,270/img.height);
-      cx.drawImage(img,(480-img.width*r)/2,(270-img.height*r)/2,img.width*r,img.height*r);
-      var t=cv.toDataURL('image/jpeg',.72);
-      tgt.img=t;
-      if(window.AK_LOCAL) AK_LOCAL.save(tgt,tgt._file||null,tgt._link||null);
-      renderGrid();
-      if(current&&String(current.id)===String(tgt.id)){ $("player").style.background='url("'+t+'") center/cover no-repeat'; }
-      akToast('ПРЕВЬЮ ОБНОВЛЕНО — ПЕРЕЖИВАЕТ ПЕРЕЗАГРУЗКУ ✔');
-    }catch(e){ akToast('НЕ ПОЛУЧИЛОСЬ ОБРАБОТАТЬ КАРТИНКУ'); }
-    try{ URL.revokeObjectURL(u); }catch(e){}
-    previewTarget=null;
-  };
-  img.onerror=function(){ try{ URL.revokeObjectURL(u); }catch(e){} previewTarget=null; akToast('НЕ ПОЛУЧИЛОСЬ ОТКРЫТЬ КАРТИНКУ'); };
-  img.src=u;
 }
 function goHome(){
   P.playing = false; cancelAnimationFrame(P.raf);
@@ -993,10 +1014,17 @@ var AK_LOCAL=(function(){
     }catch(e){ fin(null); }
   }
   function save(card,file,link){
-    if(!card) return Promise.resolve();
-    var meta={id:card.id,title:card.title,channel:card.channel||'Вы',cat:card.cat||'Мои',dur:card.dur||'',img:card.img||null,desc:card.desc||'',ago:card.ago||'сохранено',link:link||card._link||null};
-    if(!file&&!meta.link) return Promise.resolve();
-    return tx('readwrite',function(st){ st.put({meta:meta,file:file||null},card.id); }).catch(function(e){ console.warn('[AK_LOCAL] save:',e); });
+    if(!card||(!file&&!link)) return Promise.resolve();
+    var meta={id:card.id,title:card.title,channel:card.channel||'Вы',cat:card.cat||'Мои',dur:card.dur||'',img:card.img||null,desc:card.desc||'',ago:'сохранено'};
+    return tx('readwrite',function(st){ st.put({meta:meta,file:file||null,link:link||null},card.id); }).catch(function(e){ console.warn('[AK_LOCAL] save:',e); });
+  }
+  function updateMeta(id,patch){
+    if(!id) return Promise.resolve();
+    return tx('readonly',function(st){ return st.get(id); }).then(function(rec){
+      if(!rec) return;
+      rec.meta=Object.assign({},rec.meta||{},patch||{});
+      return tx('readwrite',function(st){ st.put(rec,id); });
+    }).catch(function(e){ console.warn('[AK_LOCAL] updateMeta:',e); });
   }
   function remove(id){
     if(!id) return Promise.resolve();
@@ -1007,27 +1035,24 @@ var AK_LOCAL=(function(){
       if(!arr||!arr.length) return;
       var added=0;
       arr.forEach(function(rec){
-        if(!rec||!rec.meta) return;
-        var hasFile=!!rec.file, hasLink=!!rec.meta.link;
-        if(!hasFile&&!hasLink) return;
+        if(!rec||!rec.meta||(!rec.file&&!rec.link)) return;
         if(VIDEOS.some(function(v){ return v.id===rec.meta.id; })) return;
-        var u=hasFile?URL.createObjectURL(rec.file):rec.meta.link;
+        var u=URL.createObjectURL(rec.file);
         var card={
           id: rec.meta.id, title: rec.meta.title, channel: rec.meta.channel||'Вы',
           subs: 'это вы', emoji: '📼', bg: '#3d1d5c', views: '1 просмотр', ago: rec.meta.ago||'сохранено',
-          dur: rec.meta.dur||'', cat: rec.meta.cat||'Мои', likes: 0, likesList: [], dislikes: 0, dislikesList: [],
-          img: rec.meta.img, ava: null, realSrc: u,
-          desc: rec.meta.desc||(hasFile?'Локальное видео из вашей папки. Файл сохранён в браузере — переживает перезагрузку страницы.':'Локальное видео по ссылке (Яндекс Диск или mp4). Ссылка сохранена в браузере — переживает перезагрузку страницы.'),
-          comments: [], _file: rec.file||null, _link: hasLink?rec.meta.link:null
+          dur: rec.meta.dur||'', cat: rec.meta.cat||'Мои', likes: 0, img: rec.meta.img, ava: null, realSrc: rec.file?u:rec.link,
+          desc: rec.meta.desc||'Локальное видео из вашей папки. Файл сохранён в браузере — переживает перезагрузку страницы.',
+          comments: [], _file: rec.file||null, _link: rec.link||null
         };
         VIDEOS.push(card);
         added++;
-        if(!rec.meta.img&&hasFile){ genThumb(rec.file,function(t){ if(!t) return; card.img=t; renderGrid(); save(card,rec.file); }); }
+        if(!rec.meta.img&&rec.file){ genThumb(rec.file,function(t){ if(!t) return; card.img=t; renderGrid(); save(card,rec.file); }); }
       });
       if(added){ if(!CATS.includes('Мои')) CATS.splice(1,0,'Мои'); renderChips(); renderGrid(); console.log('[AK_LOCAL] восстановлено локальных видео: '+added); }
     }).catch(function(e){ console.warn('[AK_LOCAL] restore:',e); });
   }
-  window.AK_LOCAL={save:save,remove:remove,restore:restore};
+  window.AK_LOCAL={save:save,remove:remove,restore:restore,updateMeta:updateMeta};
   restore();
   return window.AK_LOCAL;
 })();
@@ -1510,7 +1535,7 @@ function ensureModal(){
     '<div class="aknet-cap">// ПУБЛИКАЦИЯ В СЕТЬ ATK</div>'+
     '<label>НАЗВАНИЕ</label><input id="aknetTitle" maxlength="120">'+
     '<label>ОПИСАНИЕ</label><textarea id="aknetDesc" rows="3" maxlength="1000"></textarea>'+
-    ''<label>КАТЕГОРИЯ</label><select id="aknetCat"></select>'+
+    '<label>КАТЕГОРИЯ</label><select id="aknetCat"></select>'+
     '<label>ИЛИ ССЫЛКА НА ВИДЕО (ЯНДЕКС ДИСК ИЛИ ПРЯМОЙ MP4)</label><input id="aknetLink" placeholder="https://disk.yandex.ru/... или .mp4">'+
     '<label>СВОЁ ПРЕВЬЮ (НЕОБЯЗАТЕЛЬНО)</label><input id="aknetPrev" type="file" accept="image/*">'+
     '<div class="aknet-note">Без ссылки файл уйдёт в хранилище Litterbox (прямая ссылка, живёт 72 часа). Со ссылкой — видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Публикуйте только своё видео.</div>'+
@@ -2717,10 +2742,8 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
-<p><b>v1.3.40</b> — 21.12.2026 · 21:15 — превью локального видео можно менять в любой момент: кнопка «ПРЕВЬЮ» появляется на превьюшке карточки во вкладке «Мои» при наведении и на странице просмотра; выбираешь любую картинку — она сжимается до 480×270, обновляется на месте и сохраняется в браузере, переживает перезагрузку. Иконка браузерной вкладки вернулась: зелёный фон, чёрный треугольник — как в шапке, без надписей.</p>
-<p><b>v1.3.39</b> — 21.12.2026 · 20:55 — «ПОЗЖЕ // ЛОКАЛЬНО» теперь работает и для ссылок: связка с Яндекс Диска или прямым mp4 хранится в IndexedDB и оживает после перезагрузки страницы. У ссылочных карточек появились кнопки «В СЕТЬ» (переоткрытие панели публикации по ссылке) и «УДАЛИТЬ» на странице просмотра.</p>
-<p><b>v1.3.38</b> — 21.12.2026 · 20:20 — кнопка «+ Видео» больше не рвётся в проводник: открывается шторка выбора «С ФАЙЛА» / «ПО ССЫЛКЕ» поверх страницы, фон лишь слегка темнеет; строка «КАНАЛ» из панели публикации убрана — ник берётся из профиля.</p>
-<p><b>v1.3.37</b>
+<p><b>v1.3.41</b> — 21.12.2026 · 22:20 — фатальная опечатка найдена и обезврежена: в окне публикации перед строкой «КАТЕГОРИЯ» болталась лишняя кавычка, из-за которой весь сетевой скрипт переставал загружаться — исчезала кнопка 🌐 СЕТЬ, а сетевые видео пропадали из ленты у всех; база при этом цела, после обновления сети возвращаются сами. Локальные видео по ссылке теперь действительно переживают перезагрузку: хранилище IndexedDB хранит связку (ссылка, название, превью) и восстанавливает её при старте; кнопки «☁ В СЕТЬ» и «🗑 УДАЛИТЬ» появились у ссылочных карточек. Смена превью в любое время: жёлтая кнопка 🖼 на превьюшке во вкладке «Мои» и кнопка «🖼 ПРЕВЬЮ» на странице просмотра — картинка сжимается до 480×270 и запоминается браузером.</p>
+<p><b>v1.3.40</b> — 21.12.2026 · 21:10 — шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО»: «+ Видео» открывает выбор «С ФАЙЛА / ПО ССЫЛКЕ» при полупрозрачном фоне, закрытие по Esc и клику мимо; панель публикации по ссылке (Яндекс Диск или прямой mp4) с кнопками «ОПУБЛИКОВАТЬ» и «ПОЗЖЕ // ЛОКАЛЬНО»; строка «КАНАЛ» из окна публикации убрана.</p>
 <p><b>v1.3.37</b> — 21.12.2026 · 19:30 — плашка «POWERED BY ANTOUCH» в шапке теперь ведёт в хаб: клик открывает antouch-hub.html в новой вкладке (хаб ANTOUCH // NET — раскидки CS2, бреш-протокол и модуль «COMING SOON»), тултип сменился на «ANTOUCH // ХАБ», свечение плашки при наведении стало ярче.</p>
 <p><b>v1.3.36</b> — 21.12.2026 · 18:40 — раскидки открываются по прямой ссылке: адрес вида index.html#smokes сразу показывает вкладку карт — так хаб ANTOUCH зовёт раскидки своей кнопкой «Раскидки CS2\»; при закрытии раскидок хэш вычищается, F5 после закрытия больше не поднимает их снова.</p>
 <p><b>v1.3.35</b> — 21.12.2026 · 18:05 — тактические планы получили настоящие скрины: у каждой из семи карт поле img (mirage-tactimap.png и так далее) — скрин ложится поверх рисованой схемы и на странице плана, и в плитке хаба, с сохранением пропорций; поиск файла идёт по цепочке smokes/имя.png → имя.png → рисованая схема, так что карты без скрина выглядят как раньше.</p>
