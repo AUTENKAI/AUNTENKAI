@@ -242,6 +242,19 @@
     box-shadow:0 0 26px rgba(255,210,63,.14), inset 0 0 18px rgba(255,46,136,.09);
     transform:rotate(-.8deg);cursor:default;user-select:none}
 
+    /* редакторский режим и метки своих (v1.3.42) */
+  .ak-mytag{display:inline-block;margin-left:8px;padding:1px 7px;font-size:10px;font-weight:800;letter-spacing:.5px;
+    border:1.5px solid #161616;border-radius:10px 4px 10px 4px / 4px 10px 4px 10px;transform:rotate(-2deg);vertical-align:middle}
+  .ak-mytag.net{background:var(--teal);color:#161616}
+  .ak-mytag.loc{background:var(--yellow);color:#161616}
+  .ak-editnote{color:var(--text2);font-size:12px;margin:10px 0}
+  .ak-editbtn{display:block;width:100%;margin:0 0 10px;background:#161616;color:var(--text);border:2px solid var(--text2);
+    padding:10px 12px;font-weight:800;font-size:13px;letter-spacing:.5px;cursor:pointer;font-family:inherit;text-align:left;
+    border-radius:12px 5px 10px 6px / 5px 10px 5px 12px;transform:rotate(-.4deg);transition:border-color .15s,color .15s}
+  .ak-editbtn:hover{border-color:var(--pink);color:var(--pink)}
+  .ak-delcomment{background:transparent;border:1.5px solid transparent;color:var(--text2);font-size:12px;cursor:pointer;
+    margin-left:10px;font-family:inherit;opacity:.6;vertical-align:middle}
+  .ak-delcomment:hover{border-color:var(--pink);color:var(--pink);opacity:1}
   @media (max-width:640px){ .grid{grid-template-columns:1fr;} header{padding:8px 10px;}
     .addvid{padding:9px 8px;} .vol{width:48px;} }
   
@@ -374,7 +387,7 @@ function akToastAction(msg, btn, fn){
 
 function renderChips(){
   /* показываем только то, что реально заполнено: [ВСЕ] всегда, остальное — по мере появления */
-  const present = ["Все"].concat(CATS.filter(c => c!=="Все" && VIDEOS.some(v => v.cat===c)));
+  const present = ["Все","Мои"].concat(CATS.filter(c => c!=="Все" && c!=="Мои" && VIDEOS.some(v => v.cat===c)));
   if(activeCat!=="Все" && !present.includes(activeCat)) activeCat="Все";
   $("chips").innerHTML = present.map(c =>
     `<button class="chip ${c===activeCat?'active':''}" onclick="setCat('${c}')">${c}</button>`).join("");
@@ -403,9 +416,14 @@ function expBadge(v){
   return '<span class="ak-exp">! '+Math.max(1,Math.ceil(left))+'ч</span>';
 }
 window.expBadge=expBadge;
+function isMine(v){
+  var my=(window.AK_AUTH&&window.AK_AUTH.cur&&window.AK_AUTH.cur())?window.AK_AUTH.cur().nick:null;
+  return !!(v&&(v._file||v._link||v._local||(v.net&&v.channel&&v.channel===my)));
+}
+window.isMine=isMine;
 function renderGrid(){
   const list = VIDEOS.filter(v =>
-    (activeCat==="Все" || v.cat===activeCat) &&
+    (activeCat==="Все" || (activeCat==="Мои" ? isMine(v) : v.cat===activeCat)) &&
     (!query || v.title.toLowerCase().includes(query) || v.channel.toLowerCase().includes(query)));
   const now = Date.now();
   list.sort((a,b)=>((a.expiresAt&&a.expiresAt<now)?1:0)-((b.expiresAt&&b.expiresAt<now)?1:0));
@@ -421,7 +439,7 @@ function renderGrid(){
         <div class="avatar" style="background:${v.bg}">${v.ava ? `<img src="${esc(v.ava)}" alt="">` : esc(v.channel[0])}</div>
         <div class="mtext">
           <h3 class="${v.live ? "glow-live" : v.fresh ? "glow-new" : ""}">${esc(v.title)}</h3>
-          <p class="verified">${esc(v.channel)}</p>
+          <p class="verified">${esc(v.channel)}${isMine(v)?(v.net?'<span class="ak-mytag net">● СЕТЬ</span>':'<span class="ak-mytag loc">● ЛОКАЛЬНО</span>'):''}</p>
           <p>${esc(v.views)} · ${esc(v.ago)}</p>
         </div>
       </div>
@@ -449,7 +467,7 @@ function shrinkImg(du){
 function changePreview(id){
   var v=VIDEOS.find(function(x){ return String(x.id)===String(id); });
   if(!v) return;
-  if(!v._file&&!v._link&&!v._local){ akToast("СМЕНИТЬ ПРЕВЬЮ МОЖНО ТОЛЬКО У СВОЕГО ЛОКАЛЬНОГО ВИДЕО"); return; }
+  if(!isMine(v)){ akToast("СМЕНИТЬ ПРЕВЬЮ МОЖНО ТОЛЬКО У СВОЕГО ВИДЕО"); return; }
   var inp=document.createElement("input"); inp.type="file"; inp.accept="image/*";
   inp.onchange=function(){
     var f=inp.files&&inp.files[0];
@@ -462,6 +480,7 @@ function changePreview(id){
         if(current&&String(current.id)===String(v.id)){
           try{ document.getElementById("player").style.background='url("'+t+'") center/cover no-repeat'; }catch(e){}
         }
+        if(v.net&&window.AK_NET&&AK_NET.editRec) AK_NET.editRec(v.net,function(rec){ rec.thumb=t; });
         if(window.AK_LOCAL){
           if(v._file) AK_LOCAL.save(v,v._file);
           else if(v._link) AK_LOCAL.save(v,null,v._link);
@@ -476,7 +495,7 @@ function changePreview(id){
 }
 window.changePreview=changePreview;
 function prevBtn(v){
-  return (v._file||v._link)
+  return isMine(v)
     ? '<button class="ak-prevbtn" title="Сменить превью" onclick="event.stopPropagation();changePreview(\''+String(v.id).replace(/'/g,"")+'\')">🖼</button>'
     : '';
 }
@@ -569,6 +588,9 @@ function openVideo(id){
   const av = $("wAvatar");
   av.innerHTML = current.ava ? `<img src="${current.ava}" alt="">` : current.channel[0];
   av.style.background = current.bg;
+  var _mine=isMine(current);
+  var _cl=document.querySelector('#watch .channel-line');
+  if(_cl) _cl.style.display=_mine?'none':'';
   const defDesc = `${esc(current.title)}. В этом видео разбираем всё по полочкам —
      от основ до продвинутых приёмов. Ставьте лайк, если было полезно, и подписывайтесь, чтобы не пропускать новое!`;
   $("wDesc").innerHTML = `<b>${esc(current.views)} · ${esc(current.ago)}</b><br><br>${esc(current.desc || defDesc)}`;
@@ -579,7 +601,7 @@ function openVideo(id){
   var myNick=(window.AK_AUTH&&window.AK_AUTH.cur&&window.AK_AUTH.cur())?window.AK_AUTH.cur().nick:null;
   if(db_) db_.style.display = (!current.net && (current._file||current._link)) || (current.net && current.channel && current.channel===myNick) ? "inline-block" : "none";
   var pvb=$("prevBtn");
-  if(pvb) pvb.style.display = (!current.net && (current._file||current._link)) ? "inline-block" : "none";
+  if(pvb) pvb.style.display = _mine ? "inline-block" : "none";
 }
 
 function deleteLocal(){
@@ -814,6 +836,7 @@ function ensurePick(){
   document.head.appendChild(css);
   pick=document.createElement('div');
   pick.id='akpick';
+  pick.className='akpick';
   pick.innerHTML=
   '<div class="akpick-back"></div>'+
   '<div class="akpick-box">'+
@@ -935,7 +958,7 @@ function renderComments(){
       <div class="mtext">
         <p><b>${esc(c.user)}</b> <span style="color:var(--text2);font-size:12px">${esc(c.ago||"только что")}</span></p>
         <p class="body">${esc(c.txt)}</p>
-        <button class="like ${c.liked?'liked':''}" onclick="likeComment(${i})">👍 ${c.likes}</button>
+        <button class="like ${c.liked?'liked':''}" onclick="likeComment(${i})">👍 ${c.likes}</button>${isMine(current)?'<button class="ak-delcomment" title="Удалить комментарий" onclick="delComment('+i+')">🗑</button>':''}
       </div>
     </div>`).join("");
 }
@@ -946,6 +969,52 @@ function likeComment(i){
   akPersistComments();
   renderComments();
 }
+function delComment(i){
+  if(!current||!isMine(current)) return;
+  const c = allComments(current)[i];
+  if(!c) return;
+  if(!confirm('УДАЛИТЬ КОММЕНТАРИЙ?')) return;
+  var u=userComments[current.id]||[];
+  var inLocal=u.indexOf(c)>=0;
+  if(inLocal) u.splice(u.indexOf(c),1);
+  if(current.comments){ var j=current.comments.indexOf(c); if(j>=0) current.comments.splice(j,1); }
+  if(inLocal) akPersistComments();
+  if(current.net&&window.AK_NET&&AK_NET.editRec){
+    var _cs=(current.comments||[]).slice();
+    AK_NET.editRec(current.net,function(rec){ rec.comments=_cs; });
+  }
+  renderComments();
+}
+window.delComment=delComment;
+function persistEdit(v,patch){
+  if(v.net&&window.AK_NET&&AK_NET.editRec){
+    AK_NET.editRec(v.net,function(rec){ Object.keys(patch).forEach(function(k){ rec[k]=patch[k]; }); });
+  } else if(window.AK_LOCAL){
+    if(v._file) AK_LOCAL.save(v,v._file);
+    else if(v._link) AK_LOCAL.save(v,null,v._link);
+    else AK_LOCAL.updateMeta(v.id,patch);
+  }
+}
+function editTitle(){
+  if(!current||!isMine(current)) return;
+  var nt=prompt('НОВОЕ НАЗВАНИЕ:', current.title||'');
+  if(nt===null) return; nt=nt.trim(); if(!nt) return;
+  current.title=nt;
+  var wt=$("wTitle"); if(wt) wt.textContent=nt;
+  persistEdit(current,{title:nt});
+  renderGrid();
+}
+function editDesc(){
+  if(!current||!isMine(current)) return;
+  var nd=prompt('НОВОЕ ОПИСАНИЕ:', current.desc||'');
+  if(nd===null) return; nd=nd.trim();
+  current.desc=nd;
+  var d=$("wDesc");
+  if(d) d.innerHTML='<b>'+esc(current.views)+' · '+esc(current.ago)+'</b><br><br>'+(nd?esc(nd):'<i>ОПИСАНИЕ ПУСТОЕ</i>');
+  persistEdit(current,{desc:nd});
+  renderGrid();
+}
+window.editTitle=editTitle; window.editDesc=editDesc;
 function recordHistory(id){
   let h=[];
   try{ h=JSON.parse(localStorage.getItem("ak_history")||"[]"); if(!Array.isArray(h))h=[]; }catch(e){}
@@ -954,6 +1023,14 @@ function recordHistory(id){
 }
 function renderReco(){
   const box=$("recoSide"); if(!box||!current) return;
+  if(isMine(current)){
+    box.innerHTML = '<div class="reco-head">РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО</div>'
+      + '<div class="ak-editnote">'+(current.net?'СЕТЕВАЯ ЗАПИСЬ — ИЗМЕНЕНИЯ УВИДЯТ ВСЕ ПОСЛЕ СИНХРОНИЗАЦИИ.':'ЛОКАЛЬНАЯ ЗАПИСЬ — ИЗМЕНЕНИЯ ЖИВУТ В ЭТОМ БРАУЗЕРЕ.')+'</div>'
+      + '<button class="ak-editbtn" onclick="editTitle()">ПОМЕНЯТЬ НАЗВАНИЕ</button>'
+      + '<button class="ak-editbtn" onclick="editDesc()">ПОМЕНЯТЬ ОПИСАНИЕ</button>'
+      + '<button class="ak-editbtn" onclick="changePreview(current.id)">ПОМЕНЯТЬ ПРЕВЬЮ</button>';
+    return;
+  }
   let hist=[];
   try{ hist=JSON.parse(localStorage.getItem("ak_history")||"[]"); if(!Array.isArray(hist))hist=[]; }catch(e){}
   const isHist=id=>hist.some(x=>String(x)===String(id));
@@ -1037,7 +1114,7 @@ var AK_LOCAL=(function(){
       arr.forEach(function(rec){
         if(!rec||!rec.meta||(!rec.file&&!rec.link)) return;
         if(VIDEOS.some(function(v){ return v.id===rec.meta.id; })) return;
-        var u=URL.createObjectURL(rec.file);
+        var u=rec.file?URL.createObjectURL(rec.file):null;
         var card={
           id: rec.meta.id, title: rec.meta.title, channel: rec.meta.channel||'Вы',
           subs: 'это вы', emoji: '📼', bg: '#3d1d5c', views: '1 просмотр', ago: rec.meta.ago||'сохранено',
@@ -1665,6 +1742,16 @@ function doPublish(){
     btn.disabled=false; btn.textContent='ПОВТОРИТЬ';
   });
 }
+window.AK_NET.editRec=function(nid,fn,cb){
+  if(!nid){ if(cb)cb(false); return; }
+  mutate(function(db){
+    var rec=db.videos.find(function(x){ return x&&x.nid===nid; });
+    if(!rec) return false;
+    if(fn) fn(rec);
+    trimDb(db);
+    return true;
+  }).then(function(ok){ if(cb)cb(!!ok); }).catch(function(){ if(cb)cb(false); });
+};
 window.AK_NET.removeRec=function(nid,cb){
   if(!nid){ if(cb)cb(false); return; }
   mutate(function(db){
@@ -2742,6 +2829,8 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.42</b> — 22.12.2026 · 00:10 — вкладка «Мои» стала постоянной и честной: чип живёт всегда рядом с [ВСЕ], собирает локальные видео, записи по ссылке и сетевые ролики своего канала; на карточках появились метки «● СЕТЬ» / «● ЛОКАЛЬНО», жёлтая кнопка 🖼 — у всех своих. Редакторский режим: на странице своего видео вместо рекомендаций открывается панель «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — ПОМЕНЯТЬ НАЗВАНИЕ, ПОМЕНЯТЬ ОПИСАНИЕ, ПОМЕНЯТЬ ПРЕВЬЮ; для сетевых своих изменения уходят в общую базу и их видят все. Строка канала и «Подписаться» у своих скрыты; у каждого комментария на своих видео — кнопка 🗑: локальные удаляются сразу, сетевые синхронизируются в общую базу. Шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» встала на место: панели публикации не хватало класса .akpick (position:fixed не срабатывал, окно падало вниз страницы) — теперь класс вживляется вместе с id, шторка открывается по центру с затемнением. «ПОЗЖЕ // ЛОКАЛЬНО» по ссылке ожило окончательно: восстановление после F5 больше не падает на записях без файла (createObjectURL вызывался без проверки и глушил весь цикл восстановления).
+</p>
 <p><b>v1.3.41</b> — 21.12.2026 · 22:20 — фатальная опечатка найдена и обезврежена: в окне публикации перед строкой «КАТЕГОРИЯ» болталась лишняя кавычка, из-за которой весь сетевой скрипт переставал загружаться — исчезала кнопка 🌐 СЕТЬ, а сетевые видео пропадали из ленты у всех; база при этом цела, после обновления сети возвращаются сами. Локальные видео по ссылке теперь действительно переживают перезагрузку: хранилище IndexedDB хранит связку (ссылка, название, превью) и восстанавливает её при старте; кнопки «☁ В СЕТЬ» и «🗑 УДАЛИТЬ» появились у ссылочных карточек. Смена превью в любое время: жёлтая кнопка 🖼 на превьюшке во вкладке «Мои» и кнопка «🖼 ПРЕВЬЮ» на странице просмотра — картинка сжимается до 480×270 и запоминается браузером.</p>
 <p><b>v1.3.40</b> — 21.12.2026 · 21:10 — шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО»: «+ Видео» открывает выбор «С ФАЙЛА / ПО ССЫЛКЕ» при полупрозрачном фоне, закрытие по Esc и клику мимо; панель публикации по ссылке (Яндекс Диск или прямой mp4) с кнопками «ОПУБЛИКОВАТЬ» и «ПОЗЖЕ // ЛОКАЛЬНО»; строка «КАНАЛ» из окна публикации убрана.</p>
 <p><b>v1.3.37</b> — 21.12.2026 · 19:30 — плашка «POWERED BY ANTOUCH» в шапке теперь ведёт в хаб: клик открывает antouch-hub.html в новой вкладке (хаб ANTOUCH // NET — раскидки CS2, бреш-протокол и модуль «COMING SOON»), тултип сменился на «ANTOUCH // ХАБ», свечение плашки при наведении стало ярче.</p>
