@@ -690,14 +690,18 @@ vid.addEventListener("play", ()=>{ explode(); syncPlayUI(); });
 vid.addEventListener("pause", syncPlayUI);
 vid.addEventListener("ended", syncPlayUI);
 vid.addEventListener("timeupdate", ()=>{ if(P.real){ P.t = vid.currentTime; P.dur = vid.duration || P.dur; updateUI(); } });
-
-/* v1.3.44: плавный ход ползунка — рендер каждый кадр, а не рывками timeupdate */
-var akRaf = 0;
-function akSmooth(){
-  try{ vid.dispatchEvent(new Event('timeupdate')); }catch(e){}
-  akRaf = (P.real && !vid.paused && !vid.ended) ? requestAnimationFrame(akSmooth) : 0;
-}
-vid.addEventListener("play", function(){ if(P.real && !akRaf) akRaf = requestAnimationFrame(akSmooth); });
+(function smoothSeek(){
+  var raf=0;
+  var step=function(){
+    if(P.real && !vid.paused && !vid.ended){
+      P.t = vid.currentTime; P.dur = vid.duration || P.dur; updateUI();
+      raf=requestAnimationFrame(step);
+    } else { raf=0; }
+  };
+  var hook=function(){ if(!raf) raf=requestAnimationFrame(step); };
+  vid.addEventListener("play", hook);
+  vid.addEventListener("seeked", function(){ P.t=vid.currentTime; P.dur=vid.duration||P.dur; updateUI(); });
+})();
 
 function updateUI(){
   $("ptime").textContent = fmtTime(P.t) + " / " + fmtTime(P.dur);
@@ -1798,8 +1802,9 @@ function ensureLinkModal(){
     '<label>ОПИСАНИЕ</label><textarea id="aklDesc" rows="3" maxlength="1000"></textarea>'+
     '<label>КАТЕГОРИЯ</label><select id="aklCat"></select>'+
     '<label>ССЫЛКА НА ВИДЕО (ЯНДЕКС ДИСК ИЛИ ПРЯМОЙ MP4)</label><input id="aklLink" placeholder="https://disk.yandex.ru/... или .mp4">'+
+    '<div class="aknet-row"><button class="aknet-disk" id="aklDisk">☁ ОТКРЫТЬ ЯНДЕКС ДИСК</button></div>'+
     '<label>СВОЁ ПРЕВЬЮ (НЕОБЯЗАТЕЛЬНО — БЕЗ НЕГО КАДР СНИМАЕТСЯ С ВИДЕО)</label><input id="aklPrev" type="file" accept="image/*">'+
-    '<div class="aknet-note">Файл не нужен: видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Залей ролик на Диск и включи доступ по ссылке. Публикуйте только своё видео.</div>'+
+    '<div class="aknet-note">Файл не нужен: видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Кнопка ☁ откроет Диск: залей ролик → правый клик по файлу → «Поделиться» → включи доступ по ссылке → скопируй её сюда. Публикуйте только своё видео.</div>'+
     '<div class="aknet-status" id="aklStatus"></div>'+
     '<div class="aknet-row">'+
       '<button class="aknet-go" id="aklGo">ОПУБЛИКОВАТЬ</button>'+
@@ -1810,6 +1815,7 @@ function ensureLinkModal(){
   linkModal.querySelector('.aknet-back').onclick=hideLinkModal;
   linkModal.querySelector('#aklGo').onclick=doPublishLink;
   linkModal.querySelector('#aklSkip').onclick=saveLocalLink;
+  linkModal.querySelector('#aklDisk').onclick=function(){ window.open('https://disk.yandex.ru/client/disk','_blank'); };
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&linkModal&&linkModal.style.display==='flex') hideLinkModal(); });
   return linkModal;
 }
@@ -1965,7 +1971,8 @@ function ensurePanel(){
   '.aknet-box button{flex:1;padding:10px;font:600 11px monospace;letter-spacing:1px;cursor:pointer;border:1px solid #4a5528;background:#141a0c;color:#b8d832;text-transform:uppercase}'+
   '.aknet-box .aknet-go{background:#b8d832;color:#0c0e07;border-color:#b8d832}'+
   '.aknet-box .aknet-go:disabled{opacity:.5;cursor:wait}'+
-  '.aknet-box .aknet-skip:hover,.aknet-box button:hover{background:#202a10;color:#e8f0d8}';
+  '.aknet-box .aknet-skip:hover,.aknet-box button:hover{background:#202a10;color:#e8f0d8}'+
+  '.aknet-box .aknet-disk{flex:none;width:100%;margin-top:8px;padding:10px;font:600 11px monospace;letter-spacing:1px;cursor:pointer;border:1px dashed #b8d832;background:#0a0d06;color:#b8d832;text-transform:uppercase}';
   document.head.appendChild(css);
 
   pbtn=document.createElement('button');
@@ -2324,7 +2331,21 @@ body .ak-pz{ position:absolute;inset:0;z-index:4;cursor:pointer; }
     vid.addEventListener('play',function(){if(pausedAfter&&scanner){scanner.classList.remove('cy');scanner.classList.add('yl');}});
   }
   if(window.openVideo){var _ov=openVideo;window.openVideo=function(id){pausedAfter=false;if(scanner){scanner.classList.remove('yl');scanner.classList.add('cy');}setTimeout(scanUpdate,80);return _ov(id);};}
-  setInterval(scanUpdate,500);
+  (function smoothScan(){
+  var r=0;
+  var st=function(){ scanUpdate(); r=requestAnimationFrame(st); };
+  var sync=function(){
+    var act = vid && !vid.paused && !vid.ended;
+    if(act && !r){ r=requestAnimationFrame(st); }
+    else if(!act && r){ cancelAnimationFrame(r); r=0; }
+  };
+  if(vid){
+    vid.addEventListener('play',sync);
+    vid.addEventListener('pause',sync);
+    vid.addEventListener('ended',sync);
+  }
+  sync();
+})();
   document.title='AUNTENKAI \u963F\u543D\u9A30\u4F1A';
 })();
 </script>
@@ -2838,9 +2859,8 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
-<p><b>v1.3.44</b> — 22.12.2026 · 02:50 — ползунок перестал дёргаться: раньше он обновлялся только по событию timeupdate (браузер кидает его 2–4 раза в секунду), поэтому на коротких роликах шкала и сканер прыгали сантиметрами; теперь пока видео играет, работает плавный цикл requestAnimationFrame — каждый кадр (~60 раз в секунду) обновляет ползунок, сканер и таймер, как на настоящем видеохостинге; на паузе цикл засыпает и батарею не тратит; фейковый плеер (заглушки без файла) уже имел свой покадровый цикл — его не трогали.
-
-v1.3.43</b> — 22.12.2026 · 01:55 — полный киберпанк: шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» перекрашена из джинкс-стиля — розовые рамки, тени, наклоны и кривые углы уступили лаймовому контуру со свечением, тёмно-оливковому градиенту, моноширинному шрифту и скошенным фаскам (по образцу панели сети); вкладки «С ФАЙЛА / ПО ССЫЛКЕ» и «× ЗАКРЫТЬ» приведены к той же палитре, закрытие при наведении краснеет. Кнопки «ПОМЕНЯТЬ НАЗВАНИЕ / ОПИСАНИЕ / ПРЕВЬЮ» в панели «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — теперь лаймовые с фасками, без лаванды и наклона; заметка «СЕТЕВАЯ ЗАПИСЬ…» моноширинная оливковая. Корзина 🗑 у комментария при наведении краснеет — удаление отмечено красным. Старый интерфейс (лайк, подписка, «Оставить») остаётся в джинкс-теме до полного перехода.</p>
+<p><b>v1.3.45</b> — 22.12.2026 · 03:40 — панель «// ПУБЛИКАЦИЯ ПО ССЫЛКЕ» получила кнопку «☁ ОТКРЫТЬ ЯНДЕКС ДИСК»: после выбора «ПО ССЫЛКЕ» Диск открывается прямо из панели в новой вкладке — залил ролик, правый клик → «Поделиться» → включи доступ по ссылке → вставь её в поле. Плавный ползунок вернулся в базу: плеер и сканер обновляются покадрово через requestAnimationFrame (~60 раз/с) во время воспроизведения и спят на паузе — рывки «раз в полсекунды» на коротких роликах ушли (правка v1.3.44 не доехала до этой копии и применена заново).</p>
+<p><b>v1.3.43</b> — 22.12.2026 · 01:55 — полный киберпанк: шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» перекрашена из джинкс-стиля — розовые рамки, тени, наклоны и кривые углы уступили лаймовому контуру со свечением, тёмно-оливковому градиенту, моноширинному шрифту и скошенным фаскам (по образцу панели сети); вкладки «С ФАЙЛА / ПО ССЫЛКЕ» и «× ЗАКРЫТЬ» приведены к той же палитре, закрытие при наведении краснеет. Кнопки «ПОМЕНЯТЬ НАЗВАНИЕ / ОПИСАНИЕ / ПРЕВЬЮ» в панели «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — теперь лаймовые с фасками, без лаванды и наклона; заметка «СЕТЕВАЯ ЗАПИСЬ…» моноширинная оливковая. Корзина 🗑 у комментария при наведении краснеет — удаление отмечено красным. Старый интерфейс (лайк, подписка, «Оставить») остаётся в джинкс-теме до полного перехода.</p>
 <p><b>v1.3.42</b> — 22.12.2026 · 00:10 — вкладка «Мои» стала постоянной и честной: чип живёт всегда рядом с [ВСЕ], собирает локальные видео, записи по ссылке и сетевые ролики своего канала; на карточках появились метки «● СЕТЬ» / «● ЛОКАЛЬНО», жёлтая кнопка 🖼 — у всех своих. Редакторский режим: на странице своего видео вместо рекомендаций открывается панель «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — ПОМЕНЯТЬ НАЗВАНИЕ, ПОМЕНЯТЬ ОПИСАНИЕ, ПОМЕНЯТЬ ПРЕВЬЮ; для сетевых своих изменения уходят в общую базу и их видят все. Строка канала и «Подписаться» у своих скрыты; у каждого комментария на своих видео — кнопка 🗑: локальные удаляются сразу, сетевые синхронизируются в общую базу. Шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» встала на место: панели публикации не хватало класса .akpick (position:fixed не срабатывал, окно падало вниз страницы) — теперь класс вживляется вместе с id, шторка открывается по центру с затемнением. «ПОЗЖЕ // ЛОКАЛЬНО» по ссылке ожило окончательно: восстановление после F5 больше не падает на записях без файла (createObjectURL вызывался без проверки и глушил весь цикл восстановления).
 </p>
 <p><b>v1.3.41</b> — 21.12.2026 · 22:20 — фатальная опечатка найдена и обезврежена: в окне публикации перед строкой «КАТЕГОРИЯ» болталась лишняя кавычка, из-за которой весь сетевой скрипт переставал загружаться — исчезала кнопка 🌐 СЕТЬ, а сетевые видео пропадали из ленты у всех; база при этом цела, после обновления сети возвращаются сами. Локальные видео по ссылке теперь действительно переживают перезагрузку: хранилище IndexedDB хранит связку (ссылка, название, превью) и восстанавливает её при старте; кнопки «☁ В СЕТЬ» и «🗑 УДАЛИТЬ» появились у ссылочных карточек. Смена превью в любое время: жёлтая кнопка 🖼 на превьюшке во вкладке «Мои» и кнопка «🖼 ПРЕВЬЮ» на странице просмотра — картинка сжимается до 480×270 и запоминается браузером.</p>
