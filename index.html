@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<!-- ATK-1.3.34 -->
+<!-- ATK-1.3.40 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <!-- AK-FROZEN: r5 | shas: f12944b;b0e37a6;1a1e83d;43196ca;696519a;a7684b1;620980d -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%233ddc5a'/%3E%3Cpath d='M24 18l24 14-24 14z' fill='%23111'/%3E%3C/svg%3E">
 <title>AUNTENKAI 阿吽騰会</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; font-family:'Comic Sans MS','Segoe UI',Arial,sans-serif; }
@@ -95,6 +96,9 @@
     justify-content:center; font-size:60px; background:var(--panel);
     border-radius:12px 4px 10px 6px / 5px 10px 4px 12px; }
   .card:hover .thumb img { transform:scale(1.06) rotate(.5deg); filter:saturate(1.4); }
+  .ak-prev-btn { position:absolute; top:8px; left:8px; z-index:4; background:rgba(20,20,20,.85); color:var(--yellow); border:2px solid var(--yellow); font-size:11px; font-weight:800; padding:3px 9px; cursor:pointer; border-radius:10px 4px 10px 4px / 4px 10px 4px 10px; transform:rotate(-2deg); opacity:0; transition:opacity .15s; letter-spacing:.5px; }
+  .card:hover .ak-prev-btn { opacity:1; }
+  .ak-prev-btn:hover { background:var(--yellow); color:#161616; }
   .thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .2s, filter .2s; }
   .avatar img { width:100%; height:100%; object-fit:cover; display:block; }
   .dur-g { background:#3ddc5a !important; color:#0b0b0b !important; }
@@ -263,6 +267,7 @@
   <button class="addvid" onclick="pickVideo()" title="Добавить видео с компьютера">+ Видео</button>
   <div class="user" title="Вы">Я</div>
   <input type="file" id="fileInput" accept="video/*" style="display:none" onchange="handleFile(this)">
+  <input type="file" id="imgInput" accept="image/*" style="display:none" onchange="handleImg(this)">
 </header>
 
 <div class="chips" id="chips"></div>
@@ -298,6 +303,7 @@
     <button class="pill" id="shareBtn" onclick="AK_NET.share()">↪ Поделиться</button>
     <button class="pill" id="pubBtn" style="display:none" onclick="AK_NET.republish()">☁ В СЕТЬ</button>
     <button class="pill" id="delBtn" style="display:none" onclick="deleteLocal()">🗑 УДАЛИТЬ</button>
+    <button class="pill" id="prevBtn" style="display:none" onclick="changePreview()">🖼 ПРЕВЬЮ</button>
   </div>
   <div class="description" id="wDesc" onclick="this.classList.toggle('expanded')"></div>
   <div class="comments">
@@ -406,7 +412,7 @@ function renderGrid(){
   }
   $("grid").innerHTML = list.map(v => `
     <div class="card" onclick='openVideo(${JSON.stringify(v.id)})'>
-      <div class="thumbwrap ${v.live ? "glow-live" : v.fresh ? "glow-new" : ""}"><div class="thumb">${v.img ? `<img src="${v.img}" alt="">` : v.emoji}
+      <div class="thumbwrap ${v.live ? "glow-live" : v.fresh ? "glow-new" : ""}"><div class="thumb">${v.img ? `<img src="${v.img}" alt="">` : v.emoji}${(v._file||v._link)&&!v.net?`<button class="ak-prev-btn" onclick="event.stopPropagation();changePreviewOf('${v.id}')">🖼 ПРЕВЬЮ</button>`:""}
         <span class="duration ${v.live ? "dur-live" : durClass(v.dur)}">${v.live ? "● LIVE" : v.dur}</span>${expBadge(v)}</div></div>
       <div class="meta">
         <div class="avatar" style="background:${v.bg}">${v.ava ? `<img src="${esc(v.ava)}" alt="">` : esc(v.channel[0])}</div>
@@ -511,10 +517,12 @@ function openVideo(id){
   $("wDesc").innerHTML = `<b>${esc(current.views)} · ${esc(current.ago)}</b><br><br>${esc(current.desc || defDesc)}`;
   updateLikeBtn(); updateSubBtn(); renderComments(); recordHistory(current.id); renderReco();
   var pb=$("pubBtn");
-  if(pb) pb.style.display = (current._file && !current.net) ? "inline-block" : "none";
+  if(pb) pb.style.display = (!current.net && (current._file || current._link)) ? "inline-block" : "none";
+  var pvb=$("prevBtn");
+  if(pvb) pvb.style.display = !current.net ? "inline-block" : "none";
   var db_=$("delBtn");
   var myNick=(window.AK_AUTH&&window.AK_AUTH.cur&&window.AK_AUTH.cur())?window.AK_AUTH.cur().nick:null;
-  if(db_) db_.style.display = (!current.net && current._file) || (current.net && current.channel && current.channel===myNick) ? "inline-block" : "none";
+  if(db_) db_.style.display = (!current.net && (current._file || current._link)) || (current.net && current.channel && current.channel===myNick) ? "inline-block" : "none";
 }
 
 function deleteLocal(){
@@ -539,7 +547,8 @@ function deleteLocal(){
       return;
     } else { akToast('УДАЛИТЬ ИЗ СЕТИ МОЖНО ТОЛЬКО СВОЁ ВИДЕО'); return; }
   }
-  if(!v._file){ akToast('УДАЛИТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО'); return; }
+  if(!v._file&&!v._link){ akToast(
+'УДАЛИТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО'); return; }
   if(!confirm('УДАЛИТЬ «'+v.title+'» ИЗ БРАУЗЕРА? ОТМЕНИТЬ НЕЛЬЗЯ.')) return;
   if(window.AK_LOCAL) AK_LOCAL.remove(v.id);
   try{ if(v.realSrc) URL.revokeObjectURL(v.realSrc); }catch(e){}
@@ -548,6 +557,41 @@ function deleteLocal(){
   P.playing=false; cancelAnimationFrame(P.raf);
   goHome(); renderChips(); renderGrid();
   akToast('ВИДЕО УДАЛЕНО ИЗ БРАУЗЕРА');
+}
+/* --- v1.3.40: смена превью у локального видео в любой момент --- */
+var previewTarget=null;
+function changePreviewOf(id){
+  var u=(window.AK_AUTH&&window.AK_AUTH.cur)?window.AK_AUTH.cur():null;
+  if(!u){ akToast("ДОСТУП ЗАПРЕЩЁН: ТОЛЬКО ДЛЯ ЗАРЕГИСТРИРОВАННЫХ ОПЕРАТОРОВ"); if(window.AK_AUTH&&window.AK_AUTH.open)window.AK_AUTH.open(); return; }
+  var v=VIDEOS.find(function(x){ return String(x.id)===String(id); });
+  if(!v){ return; }
+  if(v.net){ akToast('ПРЕВЬЮ МЕНЯЕТСЯ ТОЛЬКО У ЛОКАЛЬНОГО ВИДЕО'); return; }
+  previewTarget=v; $("imgInput").click();
+}
+function changePreview(){ if(current&&!current.net) changePreviewOf(current.id); }
+function handleImg(inp){
+  var f=inp.files&&inp.files[0]; inp.value="";
+  if(!f||!previewTarget) return;
+  if(f.type&&!/^image\//.test(f.type)){ akToast("ЭТО НЕ КАРТИНКА"); return; }
+  var img=new Image(); var u=URL.createObjectURL(f); var tgt=previewTarget;
+  img.onload=function(){
+    try{
+      var cv=document.createElement('canvas'); cv.width=480; cv.height=270;
+      var cx=cv.getContext('2d');
+      var r=Math.max(480/img.width,270/img.height);
+      cx.drawImage(img,(480-img.width*r)/2,(270-img.height*r)/2,img.width*r,img.height*r);
+      var t=cv.toDataURL('image/jpeg',.72);
+      tgt.img=t;
+      if(window.AK_LOCAL) AK_LOCAL.save(tgt,tgt._file||null,tgt._link||null);
+      renderGrid();
+      if(current&&String(current.id)===String(tgt.id)){ $("player").style.background='url("'+t+'") center/cover no-repeat'; }
+      akToast('ПРЕВЬЮ ОБНОВЛЕНО — ПЕРЕЖИВАЕТ ПЕРЕЗАГРУЗКУ ✔');
+    }catch(e){ akToast('НЕ ПОЛУЧИЛОСЬ ОБРАБОТАТЬ КАРТИНКУ'); }
+    try{ URL.revokeObjectURL(u); }catch(e){}
+    previewTarget=null;
+  };
+  img.onerror=function(){ try{ URL.revokeObjectURL(u); }catch(e){} previewTarget=null; akToast('НЕ ПОЛУЧИЛОСЬ ОТКРЫТЬ КАРТИНКУ'); };
+  img.src=u;
 }
 function goHome(){
   P.playing = false; cancelAnimationFrame(P.raf);
@@ -721,8 +765,53 @@ function drawFake(t){
 function pickVideo(){
   const u=(window.AK_AUTH&&window.AK_AUTH.cur)?window.AK_AUTH.cur():null;
   if(!u){ akToast("ДОСТУП ЗАПРЕЩЁН: ЗАГРУЗКА ТОЛЬКО ДЛЯ ЗАРЕГИСТРИРОВАННЫХ ОПЕРАТОРОВ"); if(window.AK_AUTH&&window.AK_AUTH.open)window.AK_AUTH.open(); return; }
-  $("fileInput").click();
+  openPick();
 }
+/* --- v1.3.38: выбор способа выкладывания — файл или ссылка; фон лишь слегка темнеет --- */
+var pick=null;
+function ensurePick(){
+  if(pick) return pick;
+  var css=document.createElement('style');
+  css.textContent=
+  '.akpick{position:fixed;inset:0;z-index:99995;display:flex;align-items:center;justify-content:center;animation:akpickIn .18s ease-out}'+
+  '@keyframes akpickIn{from{opacity:0}to{opacity:1}}'+
+  '.akpick-back{position:absolute;inset:0;background:rgba(10,6,14,.45)}'+
+  '.akpick-box{position:relative;width:min(92vw,380px);padding:20px;background:#1e1e1e;border:3px solid var(--pink);'+
+  'border-radius:16px 6px 14px 8px / 7px 14px 5px 18px;box-shadow:6px 6px 0 rgba(255,46,136,.55),0 22px 55px rgba(0,0,0,.5)}'+
+  '.akpick-cap{color:var(--yellow);font-weight:800;letter-spacing:2px;font-size:14px;text-transform:uppercase;margin-bottom:4px;'+
+  'text-shadow:2px 2px 0 var(--pink), -1px -1px 0 var(--teal)}'+
+  '.akpick-sub{color:var(--text2);font-size:12px;margin-bottom:12px}'+
+  '.akpick-tab{display:block;width:100%;text-align:left;padding:12px 14px;margin:9px 0;background:var(--bg3);border:2.5px solid var(--teal);'+
+  'color:var(--text);font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;'+
+  'border-radius:14px 5px 12px 6px / 5px 12px 6px 14px}'+
+  '.akpick-tab span{display:block;color:var(--text2);font-size:11px;font-weight:400;margin-top:3px}'+
+  '.akpick-tab:hover{border-color:var(--pink);color:var(--pink2);transform:rotate(-.6deg) scale(1.02)}'+
+  '.akpick-x{margin-top:12px;width:100%;padding:9px;background:transparent;border:2px dashed var(--text2);color:var(--text2);'+
+  'font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;'+
+  'border-radius:12px 5px 10px 6px / 5px 10px 5px 12px}'+
+  '.akpick-x:hover{border-color:var(--pink);color:var(--pink)}';
+  document.head.appendChild(css);
+  pick=document.createElement('div');
+  pick.id='akpick';
+  pick.innerHTML=
+  '<div class="akpick-back"></div>'+
+  '<div class="akpick-box">'+
+    '<div class="akpick-cap">// ВЫКЛАДЫВАНИЕ ВИДЕО</div>'+
+    '<div class="akpick-sub">ВЫБЕРИ СПОСОБ — ФОН СТРАНИЦЫ ОСТАЁТСЯ ВИДЕН.</div>'+
+    '<button class="akpick-tab" id="akpickFile">С ФАЙЛА<span>выбрать ролик в проводнике — как всегда</span></button>'+
+    '<button class="akpick-tab" id="akpickLink">ПО ССЫЛКЕ<span>Яндекс Диск или прямой mp4 — без файла</span></button>'+
+    '<button class="akpick-x" id="akpickX">✕ ЗАКРЫТЬ</button>'+
+  '</div>';
+  document.body.appendChild(pick);
+  pick.querySelector('.akpick-back').onclick=closePick;
+  pick.querySelector('#akpickX').onclick=closePick;
+  pick.querySelector('#akpickFile').onclick=function(){ closePick(); $("fileInput").click(); };
+  pick.querySelector('#akpickLink').onclick=function(){ closePick(); if(window.AK_NET&&window.AK_NET.openLink) window.AK_NET.openLink(); };
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&pick&&pick.style.display==='flex') closePick(); });
+  return pick;
+}
+function openPick(){ ensurePick().style.display='flex'; }
+function closePick(){ if(pick) pick.style.display='none'; }
 function handleFile(inp){
   const f = inp.files[0];
   if(!f) return;
@@ -903,10 +992,11 @@ var AK_LOCAL=(function(){
       setTimeout(function(){ if(pv.readyState<2) fin(null); },5000);
     }catch(e){ fin(null); }
   }
-  function save(card,file){
-    if(!card||!file) return Promise.resolve();
-    var meta={id:card.id,title:card.title,channel:card.channel||'Вы',cat:card.cat||'Мои',dur:card.dur||'',img:card.img||null,desc:card.desc||'',ago:'сохранено'};
-    return tx('readwrite',function(st){ st.put({meta:meta,file:file},card.id); }).catch(function(e){ console.warn('[AK_LOCAL] save:',e); });
+  function save(card,file,link){
+    if(!card) return Promise.resolve();
+    var meta={id:card.id,title:card.title,channel:card.channel||'Вы',cat:card.cat||'Мои',dur:card.dur||'',img:card.img||null,desc:card.desc||'',ago:card.ago||'сохранено',link:link||card._link||null};
+    if(!file&&!meta.link) return Promise.resolve();
+    return tx('readwrite',function(st){ st.put({meta:meta,file:file||null},card.id); }).catch(function(e){ console.warn('[AK_LOCAL] save:',e); });
   }
   function remove(id){
     if(!id) return Promise.resolve();
@@ -917,19 +1007,22 @@ var AK_LOCAL=(function(){
       if(!arr||!arr.length) return;
       var added=0;
       arr.forEach(function(rec){
-        if(!rec||!rec.meta||!rec.file) return;
+        if(!rec||!rec.meta) return;
+        var hasFile=!!rec.file, hasLink=!!rec.meta.link;
+        if(!hasFile&&!hasLink) return;
         if(VIDEOS.some(function(v){ return v.id===rec.meta.id; })) return;
-        var u=URL.createObjectURL(rec.file);
+        var u=hasFile?URL.createObjectURL(rec.file):rec.meta.link;
         var card={
           id: rec.meta.id, title: rec.meta.title, channel: rec.meta.channel||'Вы',
           subs: 'это вы', emoji: '📼', bg: '#3d1d5c', views: '1 просмотр', ago: rec.meta.ago||'сохранено',
-          dur: rec.meta.dur||'', cat: rec.meta.cat||'Мои', likes: 0, img: rec.meta.img, ava: null, realSrc: u,
-          desc: rec.meta.desc||'Локальное видео из вашей папки. Файл сохранён в браузере — переживает перезагрузку страницы.',
-          comments: [], _file: rec.file
+          dur: rec.meta.dur||'', cat: rec.meta.cat||'Мои', likes: 0, likesList: [], dislikes: 0, dislikesList: [],
+          img: rec.meta.img, ava: null, realSrc: u,
+          desc: rec.meta.desc||(hasFile?'Локальное видео из вашей папки. Файл сохранён в браузере — переживает перезагрузку страницы.':'Локальное видео по ссылке (Яндекс Диск или mp4). Ссылка сохранена в браузере — переживает перезагрузку страницы.'),
+          comments: [], _file: rec.file||null, _link: hasLink?rec.meta.link:null
         };
         VIDEOS.push(card);
         added++;
-        if(!rec.meta.img&&rec.file){ genThumb(rec.file,function(t){ if(!t) return; card.img=t; renderGrid(); save(card,rec.file); }); }
+        if(!rec.meta.img&&hasFile){ genThumb(rec.file,function(t){ if(!t) return; card.img=t; renderGrid(); save(card,rec.file); }); }
       });
       if(added){ if(!CATS.includes('Мои')) CATS.splice(1,0,'Мои'); renderChips(); renderGrid(); console.log('[AK_LOCAL] восстановлено локальных видео: '+added); }
     }).catch(function(e){ console.warn('[AK_LOCAL] restore:',e); });
@@ -1417,8 +1510,7 @@ function ensureModal(){
     '<div class="aknet-cap">// ПУБЛИКАЦИЯ В СЕТЬ ATK</div>'+
     '<label>НАЗВАНИЕ</label><input id="aknetTitle" maxlength="120">'+
     '<label>ОПИСАНИЕ</label><textarea id="aknetDesc" rows="3" maxlength="1000"></textarea>'+
-    '<label>КАНАЛ</label><input id="aknetChan" readonly>'+
-    '<label>КАТЕГОРИЯ</label><select id="aknetCat"></select>'+
+    ''<label>КАТЕГОРИЯ</label><select id="aknetCat"></select>'+
     '<label>ИЛИ ССЫЛКА НА ВИДЕО (ЯНДЕКС ДИСК ИЛИ ПРЯМОЙ MP4)</label><input id="aknetLink" placeholder="https://disk.yandex.ru/... или .mp4">'+
     '<label>СВОЁ ПРЕВЬЮ (НЕОБЯЗАТЕЛЬНО)</label><input id="aknetPrev" type="file" accept="image/*">'+
     '<div class="aknet-note">Без ссылки файл уйдёт в хранилище Litterbox (прямая ссылка, живёт 72 часа). Со ссылкой — видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Публикуйте только своё видео.</div>'+
@@ -1446,7 +1538,6 @@ function showModal(v){
   var m=ensureModal();
   m.querySelector('#aknetTitle').value=v.title;
   m.querySelector('#aknetDesc').value='';
-  m.querySelector('#aknetChan').value=(nick()||'Вы')+' (ваш ник из входа)';
   var sel=m.querySelector('#aknetCat');
   sel.innerHTML='';
   var opts=['Сеть'];
@@ -1565,9 +1656,155 @@ window.AK_NET.offerPublish=function(v,f){
 window.AK_NET.republish=function(){
   var v=current;
   if(!v){ return; }
-  if(v.net||!v._file){ akToast('ОПУБЛИКОВАТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО ИЗ ЭТОЙ ВКЛАДКИ'); return; }
+  if(v.net){ akToast('ОПУБЛИКОВАТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО ИЗ ЭТОЙ ВКЛАДКИ'); return; }
+  if(v._link&&!v._file){ openLinkPanel(v); return; }
+  if(!v._file){ akToast('ОПУБЛИКОВАТЬ МОЖНО ТОЛЬКО ЛОКАЛЬНОЕ ВИДЕО ИЗ ЭТОЙ ВКЛАДКИ'); return; }
   showModal(v);
 };
+
+/* ---------- публикация по ссылке (v1.3.38/39) ---------- */
+var linkModal=null;
+function ensureLinkModal(){
+  if(linkModal) return linkModal;
+  linkModal=document.createElement('div');
+  linkModal.id='aklinkModal';
+  linkModal.className='aknet-modal';
+  linkModal.innerHTML=
+  '<div class="aknet-back"></div>'+
+  '<div class="aknet-box">'+
+    '<div class="aknet-cap">// ПУБЛИКАЦИЯ ПО ССЫЛКЕ</div>'+
+    '<label>НАЗВАНИЕ</label><input id="aklTitle" maxlength="120">'+
+    '<label>ОПИСАНИЕ</label><textarea id="aklDesc" rows="3" maxlength="1000"></textarea>'+
+    '<label>КАТЕГОРИЯ</label><select id="aklCat"></select>'+
+    '<label>ССЫЛКА НА ВИДЕО (ЯНДЕКС ДИСК ИЛИ ПРЯМОЙ MP4)</label><input id="aklLink" placeholder="https://disk.yandex.ru/... или .mp4">'+
+    '<label>СВОЁ ПРЕВЬЮ (НЕОБЯЗАТЕЛЬНО — БЕЗ НЕГО КАДР СНИМАЕТСЯ С ВИДЕО)</label><input id="aklPrev" type="file" accept="image/*">'+
+    '<div class="aknet-note">Файл не нужен: видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Залей ролик на Диск и включи доступ по ссылке. Публикуйте только своё видео.</div>'+
+    '<div class="aknet-status" id="aklStatus"></div>'+
+    '<div class="aknet-row">'+
+      '<button class="aknet-go" id="aklGo">ОПУБЛИКОВАТЬ</button>'+
+      '<button class="aknet-skip" id="aklSkip">ПОЗЖЕ // ЛОКАЛЬНО</button>'+
+    '</div>'+
+  '</div>';
+  document.body.appendChild(linkModal);
+  linkModal.querySelector('.aknet-back').onclick=hideLinkModal;
+  linkModal.querySelector('#aklGo').onclick=doPublishLink;
+  linkModal.querySelector('#aklSkip').onclick=saveLocalLink;
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&linkModal&&linkModal.style.display==='flex') hideLinkModal(); });
+  return linkModal;
+}
+function openLinkPanel(pref){
+  var m=ensureLinkModal();
+  var sel=m.querySelector('#aklCat');
+  if(!sel.options.length){
+    var opts=['Сеть'];
+    CATS.forEach(function(c){ if(c!=='Мои'&&c!=='Сеть'&&opts.indexOf(c)<0) opts.push(c); });
+    opts.forEach(function(c){ var o=document.createElement('option'); o.value=c; o.textContent=c; sel.appendChild(o); });
+  }
+  if(m.querySelector('#aklPrev')) m.querySelector('#aklPrev').value='';
+  m.querySelector('#aklTitle').value=(pref&&pref.title)?pref.title:'';
+  m.querySelector('#aklDesc').value=(pref&&pref.desc)?pref.desc:'';
+  m.querySelector('#aklLink').value=(pref&&pref.link)?pref.link:'';
+  m.querySelector('#aklStatus').textContent='';
+  m.querySelector('#aklGo').disabled=false; m.querySelector('#aklGo').textContent='ОПУБЛИКОВАТЬ';
+  m.style.display='flex';
+}
+function hideLinkModal(){ if(linkModal) linkModal.style.display='none'; }
+function badLocalLink(m){ return /^(file:|blob:)/i.test(m)||/\/(localhost|127\.0\.0\.1)/i.test(m); }
+function frameFromUrl(url){
+  return new Promise(function(res){
+    var done=false, pr=document.createElement('video');
+    pr.preload='metadata'; pr.muted=true; pr.crossOrigin='anonymous';
+    function fin(x){ if(done) return; done=true; res(x); }
+    pr.addEventListener('loadeddata',function(){ try{ pr.currentTime=Math.min(1,(pr.duration||2)/2); }catch(e){} });
+    pr.addEventListener('seeked',function(){
+      try{
+        var cv=document.createElement('canvas'); cv.width=480; cv.height=270;
+        var cx=cv.getContext('2d');
+        var r=Math.max(480/pr.videoWidth,270/pr.videoHeight);
+        cx.drawImage(pr,(480-pr.videoWidth*r)/2,(270-pr.videoHeight*r)/2,pr.videoWidth*r,pr.videoHeight*r);
+        fin(cv.toDataURL('image/jpeg',.7));
+      }catch(e){ fin(null); }
+    });
+    pr.addEventListener('error',function(){ fin(null); });
+    setTimeout(function(){ fin(null); }, 12000);
+    pr.src=url;
+  });
+}
+function doPublishLink(){
+  var m=linkModal;
+  var title=m.querySelector('#aklTitle').value.trim();
+  if(!title){ m.querySelector('#aklStatus').textContent='ВВЕДИТЕ НАЗВАНИЕ'; return; }
+  var lk=m.querySelector('#aklLink').value.trim();
+  if(!lk){ m.querySelector('#aklStatus').textContent='ВВЕДИТЕ ССЫЛКУ НА ВИДЕО'; return; }
+  if(badLocalLink(lk)){ m.querySelector('#aklStatus').textContent='ЭТА ССЫЛКА РАБОТАЕТ ТОЛЬКО НА ТВОЁМ КОМПЬЮТЕРЕ — ЗАЛИЙ РОЛИК НА ЯНДЕКС ДИСК ИЛИ CATBOX.MOE И ВСТАВЬ ПУБЛИЧНУЮ ССЫЛКУ'; return; }
+  var desc=m.querySelector('#aklDesc').value.trim();
+  var cat=m.querySelector('#aklCat').value;
+  var st=m.querySelector('#aklStatus'), btn=m.querySelector('#aklGo');
+  btn.disabled=true;
+  var my=nick()||'Вы';
+  var pf=m.querySelector('#aklPrev'), pfFile=pf&&pf.files&&pf.files[0];
+  var rec={ nid:'N'+Date.now().toString(36)+Math.floor(Math.random()*46656).toString(36),
+    title:title, desc:desc, channel:my, subs:'новый канал', dur:'', cat:cat||'Сеть',
+    likes:0, likesList:[], views:1, created:Date.now(), src:lk, thumb:null,
+    bg:'#3d1d5c', emoji:'📡', comments:[] };
+  var pThumb=Promise.resolve(null);
+  if(pfFile){
+    st.textContent='ПРЕВЬЮ // ОБРАБОТКА...';
+    pThumb=new Promise(function(rs){ var rd=new FileReader(); rd.onload=function(){ rs(String(rd.result||'')); }; rd.onerror=function(){ rs(''); }; rd.readAsDataURL(pfFile); })
+      .then(function(du){ if(!du){ st.textContent='ПРЕВЬЮ // ФАЙЛ НЕ ПРОЧИТАН'; return null; } return shrinkThumb(du); });
+  } else {
+    st.textContent='ПРЕВЬЮ // СНИМАЮ КАДР С ВИДЕО...';
+    pThumb=Promise.resolve(lk).then(function(u){
+      return new Promise(function(rs){ if(window.AK_NET&&window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(u,rs); else rs(u); });
+    }).then(function(u){ return frameFromUrl(u); }).then(function(du){ return du?shrinkThumb(du):null; });
+  }
+  pThumb.then(function(t){
+    if(t) rec.thumb=t;
+    st.textContent='БАЗА // РЕГИСТРАЦИЯ ВИДЕО...';
+    return ensureDb().then(function(){
+      return mutate(function(db){ db.videos.unshift(rec); trimDb(db); return true; });
+    }).then(function(){ return verifyPublished(rec,4); });
+  })
+  .then(function(){
+    var v={ id:'n'+rec.nid, net:rec.nid, title:rec.title, channel:rec.channel, subs:rec.subs||'новый канал',
+      emoji:'📡', bg:rec.bg, views:'1 просмотр', ago:'только что', dur:'', cat:rec.cat||'Сеть',
+      likes:0, likesList:[], dislikes:0, dislikesList:[], img:rec.thumb||'', realSrc:rec.src, desc:rec.desc||'', comments:[], fresh:false, expiresAt:null };
+    VIDEOS.unshift(v);
+    ensureCat();
+    renderChips();
+    if(activeCat!=='Все'&&activeCat!=='Мои'&&activeCat!=='Сеть') activeCat='Все';
+    renderGrid();
+    hideLinkModal();
+    akToastAction('ОПУБЛИКОВАНО В СЕТИ ATK ✔','ОТКРЫТЬ',function(){ openVideo(v.id); });
+    if(window.AK_LOCAL)AK_LOCAL.remove(v.id);
+    netPanelStatus();
+  })
+  .catch(function(e){
+    st.textContent='ОШИБКА: '+netMsg(e);
+    btn.disabled=false; btn.textContent='ПОВТОРИТЬ';
+  });
+}
+function saveLocalLink(){
+  var m=linkModal;
+  var title=m.querySelector('#aklTitle').value.trim()||'Видео по ссылке';
+  var lk=m.querySelector('#aklLink').value.trim();
+  if(!lk){ m.querySelector('#aklStatus').textContent='ВВЕДИТЕ ССЫЛКУ — ЛОКАЛЬНОЕ ВИДЕО ТОЖЕ НУЖНО КУДА-ТО ССЫЛАТЬСЯ'; return; }
+  if(badLocalLink(lk)){ m.querySelector('#aklStatus').textContent='ЭТА ССЫЛКА РАБОТАЕТ ТОЛЬКО НА ТВОЁМ КОМПЬЮТЕРЕ — ЗАЛИЙ РОЛИК НА ЯНДЕКС ДИСК ИЛИ CATBOX.MOE И ВСТАВЬ ПУБЛИЧНУЮ ССЫЛКУ'; return; }
+  var desc=m.querySelector('#aklDesc').value.trim();
+  var my=(window.AK_AUTH&&window.AK_AUTH.cur&&window.AK_AUTH.cur())?window.AK_AUTH.cur().nick:'Вы';
+  var v={ id:'u'+Date.now(), title:title, channel:my, subs:'это вы', emoji:'📼', bg:'#3d1d5c',
+    views:'1 просмотр', ago:'только что', dur:'', cat:'Мои', likes:0, likesList:[], dislikes:0, dislikesList:[],
+    img:null, ava:null, realSrc:lk, desc:desc||'Локальное видео по ссылке (Яндекс Диск или mp4). Ссылка сохранена в браузере — переживает перезагрузку страницы.',
+    comments:[], _link:lk };
+  VIDEOS.unshift(v);
+  if(!CATS.includes('Мои')) CATS.splice(1,0,'Мои');
+  if(activeCat!=='Все'&&activeCat!=='Мои') activeCat='Все';
+  renderChips(); renderGrid();
+  if(window.AK_LOCAL)AK_LOCAL.save(v,null,lk);
+  hideLinkModal();
+  akToastAction('СВЯЗКА СОХРАНЕНА ЛОКАЛЬНО','ОТКРЫТЬ',function(){ openVideo(v.id); });
+}
+window.AK_NET.openLink=openLinkPanel;
 
 /* ---------- панель сети ---------- */
 var panel=null,pbtn=null;
@@ -1896,7 +2133,7 @@ body .ak-pz{ position:absolute;inset:0;z-index:4;cursor:pointer; }
   if(sb&&!sb.querySelector('.netoir')){var l=document.createElement('span');l.className='netoir';l.textContent='\u63A2\u305D';sb.insertBefore(l,sb.firstChild);}
 
   var hd=document.querySelector('header');
-  if(hd&&!hd.querySelector('.ak-powered')){var p=document.createElement('div');p.className='ak-powered';p.innerHTML='POWERED BY <b>ANTOUCH</b>';p.style.cursor='pointer';p.title='РАСКИДКИ // ANTOUCH';p.onclick=function(){if(window.AK_SMOKES)AK_SMOKES.open();};hd.appendChild(p);}
+  if(hd&&!hd.querySelector('.ak-powered')){var p=document.createElement('div');p.className='ak-powered';p.innerHTML='POWERED BY <b>ANTOUCH</b>';p.style.cursor='pointer';p.title='ANTOUCH // ХАБ';p.onclick=function(){try{window.open('antouch-hub.html','_blank','noopener');}catch(e){}};hd.appendChild(p);}
   if(hd&&!hd.querySelector('.ak-account')){var acc=document.createElement('div');acc.className='user ak-account';acc.title='АККАУНТ';acc.textContent='АККАУНТ';var sbEl=hd.querySelector('.searchbar');if(sbEl){sbEl.parentNode.insertBefore(acc,sbEl.nextSibling);}else{hd.insertBefore(acc,hd.firstChild);}}
 
   var plEl=$('#player');
@@ -2480,6 +2717,13 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.40</b> — 21.12.2026 · 21:15 — превью локального видео можно менять в любой момент: кнопка «ПРЕВЬЮ» появляется на превьюшке карточки во вкладке «Мои» при наведении и на странице просмотра; выбираешь любую картинку — она сжимается до 480×270, обновляется на месте и сохраняется в браузере, переживает перезагрузку. Иконка браузерной вкладки вернулась: зелёный фон, чёрный треугольник — как в шапке, без надписей.</p>
+<p><b>v1.3.39</b> — 21.12.2026 · 20:55 — «ПОЗЖЕ // ЛОКАЛЬНО» теперь работает и для ссылок: связка с Яндекс Диска или прямым mp4 хранится в IndexedDB и оживает после перезагрузки страницы. У ссылочных карточек появились кнопки «В СЕТЬ» (переоткрытие панели публикации по ссылке) и «УДАЛИТЬ» на странице просмотра.</p>
+<p><b>v1.3.38</b> — 21.12.2026 · 20:20 — кнопка «+ Видео» больше не рвётся в проводник: открывается шторка выбора «С ФАЙЛА» / «ПО ССЫЛКЕ» поверх страницы, фон лишь слегка темнеет; строка «КАНАЛ» из панели публикации убрана — ник берётся из профиля.</p>
+<p><b>v1.3.37</b>
+<p><b>v1.3.37</b> — 21.12.2026 · 19:30 — плашка «POWERED BY ANTOUCH» в шапке теперь ведёт в хаб: клик открывает antouch-hub.html в новой вкладке (хаб ANTOUCH // NET — раскидки CS2, бреш-протокол и модуль «COMING SOON»), тултип сменился на «ANTOUCH // ХАБ», свечение плашки при наведении стало ярче.</p>
+<p><b>v1.3.36</b> — 21.12.2026 · 18:40 — раскидки открываются по прямой ссылке: адрес вида index.html#smokes сразу показывает вкладку карт — так хаб ANTOUCH зовёт раскидки своей кнопкой «Раскидки CS2\»; при закрытии раскидок хэш вычищается, F5 после закрытия больше не поднимает их снова.</p>
+<p><b>v1.3.35</b> — 21.12.2026 · 18:05 — тактические планы получили настоящие скрины: у каждой из семи карт поле img (mirage-tactimap.png и так далее) — скрин ложится поверх рисованой схемы и на странице плана, и в плитке хаба, с сохранением пропорций; поиск файла идёт по цепочке smokes/имя.png → имя.png → рисованая схема, так что карты без скрина выглядят как раньше.</p>
 <p><b>v1.3.34</b> — 21.12.2026 · 17:20 — карточка дыма упростилась до одного экрана: большая панель «КУДА ВСТАТЬ» получила настоящий скрин из CS — точка «СТАРТОВОЕ ОКНО» МИРАЖА читает smokes/mirage-maxwindow.png, а если файла в папке нет, код сам пробует корень репозитория и только потом возвращает заглушку с прицелом; нижние панели «КУДА СМОТРЕТЬ» и «КУДА ПРИЛЕТИТ» убраны, вместо них под рядом клавиш появилась подсказка прицела («ПРИЦЕЛ: верхний левый угол дальней стены окна, чуть выше рамы») и «ЗАЧЕМ //»; подсказка на странице карты переписана под новый вид, пути к скрину описаны в комментарии над ATK_SMOKES.</p>
 <p><b>v1.3.33</b> — 21.12.2026 · 16:30 — шапка раскидок переехала под основную: логотип ATK, поиск и АККАУНТ остаются на месте; над раскидками появилась полоса категорий карт в духе АТКтубы — [ВСЕ] и семь карт с той же красной скользящей рамкой, что и на вкладках видео (перелёт 0,28 с); клик по карте открывает её план напрямую, «← КАРТЫ» возвращает на [ВСЕ]; в поиске на раскидках плейсхолдер «найти дым.» — Enter фильтрует плитки карт по названию, хоть по русскому, хоть по английскому.</p>
 <p><b>v1.3.32</b> — 20.12.2026 · 22:20 — раскидки обросли разбором броска: на странице карты появились вкладки дымов (у МИРАЖ — три стартовых: СТАРТОВОЕ ОКНО, СТАРТОВЫЙ КОННЕКТОР, СТАРТОВЫЙ ШОРТ); вкладка открывает карточку в духе cs2nades: большая панель «КУДА ВСТАТЬ», ряд клавиш (ЛКМ → W → SPACE, ЛКМ подсвечен красным), ниже «КУДА СМОТРЕТЬ» и «КУДА ПРИЛЕТИТ»; пока скринов нет — стилизованные заглушки с прицелом, вставляются через img.pos / img.aim / img.res в ATK_SMOKES (ссылка или data-URL, заглушка уходит сама); активная точка на плане подсвечивается и пульсирует, точки кликабельны, при наведении показывают название и клавиши; подсказка при наведении на «POWERED BY ANTOUCH» не тронута.</p>
@@ -2615,6 +2859,7 @@ body .card:hover .thumbwrap,body .card:focus .thumbwrap{border:0!important;backg
    repeating-linear-gradient(90deg,transparent 0 12px,rgba(184,216,50,.05) 12px 13px),
    rgba(184,216,50,.05);
   overflow:hidden}
+
 .ak-lay-big img{width:100%;height:100%;object-fit:cover;display:block}
 .ak-lay-tag{position:absolute;left:0;bottom:0;background:#b8d832;color:#0b0d08;
   font-size:9px;letter-spacing:2px;font-weight:bold;padding:4px 12px;z-index:2}
@@ -2632,13 +2877,19 @@ body .card:hover .thumbwrap,body .card:focus .thumbwrap{border:0!important;backg
 .ak-key.mouse{border-color:#ff4d3d;color:#ff6a5c;background:rgba(255,77,61,.08);box-shadow:0 0 10px rgba(255,77,61,.22)}
 .ak-keyarrow{color:rgba(255,243,224,.35);font-size:10px}
 .ak-keynone{color:rgba(255,243,224,.35);font-size:10px;letter-spacing:2px}
-.ak-lay-aim{margin-top:10px;color:rgba(255,243,224,.55);font-size:10px;letter-spacing:1px;border-left:2px solid rgba(184,216,50,.4);padding:4px 0 4px 12px}
 .ak-lay-note{margin-top:14px;color:#fff3e0;font-size:11px;letter-spacing:1px;
   border-left:2px solid #b8d832;padding:6px 0 6px 12px}
 .ak-lay-note::first-letter{color:#b8d832}
 .ak-lay-edit{margin-top:12px;color:rgba(255,243,224,.3);font-size:9px;letter-spacing:1px;line-height:1.8}
 .ak-smk-hint2{color:rgba(255,243,224,.45);font-size:10px;letter-spacing:1px;line-height:1.9;
   border:1px dashed rgba(184,216,50,.25);padding:12px}
+.ak-lay-aim{margin-top:12px;color:rgba(255,243,224,.55);font-size:10px;letter-spacing:1px;line-height:1.8;
+  border-left:2px solid rgba(184,216,50,.5);padding:4px 0 4px 12px}
+/* скрины планов: скрин карты поверх рисованой схемы (план и плитка хаба) */
+.ak-map-plan,.ak-tile-plan{position:relative}
+.ak-ovimg{position:absolute;left:4%;top:4%;width:92%;height:92%;object-fit:contain;opacity:.9;z-index:0}
+.ak-map-plan>svg,.ak-tile-plan>svg{position:relative;z-index:1}
+.ak-map-plan>.ak-spot{z-index:2}
 </style>
 <style id="ak-tabfr-css">
 /* --- скользящая рамка категории: один элемент на все вкладки --- */
@@ -2659,7 +2910,9 @@ body .chip.active,body .chip.on{border-color:rgba(255,255,255,.2)!important;colo
 body .chip{transition:color .18s ease!important}
 /* подсказка на POWERED BY ANTOUCH */
 .ak-powered{cursor:pointer}
-.ak-powered:hover b{color:#eaff7a;text-shadow:0 0 8px rgba(184,216,50,.7)}
+.ak-powered{transition:filter .2s ease}
+.ak-powered:hover{filter:brightness(1.2)}
+.ak-powered:hover b{color:#eaff7a;text-shadow:0 0 10px rgba(184,216,50,.95),0 0 24px rgba(184,216,50,.5)}
 /* полоса категорий карт под шапкой: [ВСЕ] + семь карт, рамка ездит по чипам */
 .ak-smk-bar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:14px;
   padding:10px 20px;background:rgba(11,13,8,.97);border-bottom:2px solid rgba(184,216,50,.28);
@@ -2676,21 +2929,19 @@ body .chip{transition:color .18s ease!important}
   font-size:11px;letter-spacing:.14em;padding:16px;text-align:center;text-transform:uppercase}
 </style>
 <script>
-/* ============================================================
+  /* ============================================================
    РАСКИДКИ CS2 // ANTOUCH
-   Чтобы добавить дым: впиши точку в ATK_SMOKES.<ключ карты>.spots
-   {x:47, y:62, name:'СТАРТОВОЕ ОКНО', from:'T SPAWN', to:'ОКНО',
-    keys:['ЛКМ','W','SPACE'],
-    aim:'куда целиться — пока скрина нет, текст покажется в панели «КУДА СМОТРЕТЬ»',
-    note:'зачем этот дым',
-    img:{pos:'', aim:'', res:''}}
-   x,y — проценты от левого верхнего угла плана карты.
-   keys — кнопки броска (ЛКМ/ПКМ подсвечиваются красным).
-   img.pos — один скрин позиции из CS: путь вида smokes/mirage-maxwindow.png
-   (файл кладёшь в папку smokes рядом с index.html; если файла там нет,
-   код пробует корень репозитория, а при полном отсутствии показывает заглушку).
-   aim — текстовая подсказка прицела, показывается под рядом клавиш.
-   Точка появится на плане и станет кликабельной вкладкой.
+   Карточка дыма — один экран: панель «КУДА ВСТАТЬ» (скрин или заглушка),
+   ряд клавиш, строка ПРИЦЕЛ, строка ЗАЧЕМ.
+   Скрин позиции (img.pos): путь вида smokes/ИМЯ.png — если файла в папке
+   нет, код сам пробует корень репозитория (ИМЯ.png), и только потом
+   показывает заглушку с прицелом.
+   Скрины карт (MAPS[i].img): та же цепочка smokes/ИМЯ.png → ИМЯ.png →
+   рисованая схема. Хочешь скрин карты — положи mirage-tactimap.png
+   (и так далее) в папку smokes или в корень.
+   Пример точки: {x:47,y:62,name:'СТАРТОВОЕ ОКНО',from:'T SPAWN',to:'ОКНО',
+    keys:['ЛКМ','W','SPACE'],aim:'куда целиться',note:'зачем этот дым',
+    img:{pos:'smokes/mirage-maxwindow.png'}}
    ============================================================ */
 window.ATK_SMOKES={
   mirage:{ru:'МИРАЖ',de:'de_mirage',spots:[
@@ -2720,43 +2971,47 @@ window.ATK_SMOKES={
 window.AK_SMOKES=(function(){
   /* стилизованные тактические планы карт (T снизу, CT сверху) */
   var MAPS=[
-   {key:'mirage',ru:'МИРАЖ',de:'de_mirage',
+   {key:'mirage',img:'mirage-tactimap.png',ru:'МИРАЖ',de:'de_mirage',
     w:[[14,12],[88,12],[88,88],[14,88],[14,12]],
     l:[[[46,66],[46,34],[56,34],[56,66]],[[56,42],[66,42]],[[76,60],[76,46],[66,46]],[[22,56],[22,40],[14,40]],[[22,56],[22,72]],[[68,62],[80,62],[80,76]],[[68,62],[68,74]]],
     b:[[64,14,22,16,'A'],[14,38,18,18,'B']],
     t:[[50,52,'MID',6],[50,84,'T',8],[50,24,'CT',6],[80,72,'PALACE',4],[19,35,'APPS',4]]},
-   {key:'dust2',ru:'ДАСТ II',de:'de_dust2',
+   {key:'dust2',img:'dust2-tactimap.png',ru:'ДАСТ II',de:'de_dust2',
     w:[[10,16],[10,86],[90,86],[90,16],[10,16]],
     l:[[[82,82],[82,48],[72,48],[72,32]],[[44,82],[44,58],[58,46],[58,32]],[[20,82],[20,62],[12,56],[12,40],[22,34]],[[58,32],[66,32]],[[20,62],[34,62]]],
     b:[[66,16,22,16,'A'],[10,16,20,16,'B']],
     t:[[87,66,'LONG',4.5],[51,56,'MID',6],[17,66,'TUNNELS',4],[50,90,'T',8],[46,14,'CT',6]]},
-   {key:'inferno',ru:'ИНФЕРНО',de:'de_inferno',
+   {key:'inferno',img:'inferno-tactimap.png',ru:'ИНФЕРНО',de:'de_inferno',
     w:[[8,12],[8,88],[92,88],[92,12],[8,12]],
     l:[[[16,42],[12,52],[12,64],[18,76],[28,82]],[[50,84],[50,54],[62,46],[62,36]],[[62,66],[72,66]],[[34,84],[34,68],[42,68]],[[62,36],[74,36]]],
     b:[[8,12,18,14,'B'],[74,38,18,16,'A']],
     t:[[26,62,'BANANA',4],[55,62,'MID',6],[44,90,'T',8],[60,20,'CT',6]]},
-   {key:'nuke',ru:'НЮК',de:'de_nuke',
+   {key:'nuke',img:'nuke-tactimap.png',ru:'НЮК',de:'de_nuke',
     w:[[26,14],[66,14],[66,62],[26,62],[26,14]],
     l:[[[66,64],[66,84],[22,84],[22,64],[26,64]],[[26,40],[14,40],[14,14],[26,14]],[[46,14],[46,6]]],
     b:[[32,24,28,24,'B'],[74,28,18,18,'A']],
     t:[[44,78,'OUTSIDE',4.5],[20,32,'RAMP',4],[80,50,'SECRET',4],[44,90,'T',8],[46,12,'CT',6]]},
-   {key:'ancient',ru:'ЭНШЕНТ',de:'de_ancient',
+   {key:'ancient',img:'ancient-tactimap.png',ru:'ЭНШЕНТ',de:'de_ancient',
     w:[[10,16],[58,16],[58,8],[86,8],[86,28],[92,28],[92,66],[80,66],[80,88],[38,88],[38,78],[10,78],[10,16]],
     l:[[[44,34],[44,60],[56,60]],[[80,40],[66,40],[66,28]],[[20,40],[34,40]],[[56,60],[56,72]]],
     b:[[64,64,20,14,'A'],[12,42,18,14,'B']],
     t:[[50,50,'MID',6],[62,86,'T',8],[72,16,'CT',6]]},
-   {key:'anubis',ru:'АНУБИС',de:'de_anubis',
+   {key:'anubis',img:'anubis-tactimap.png',ru:'АНУБИС',de:'de_anubis',
     w:[[10,12],[90,12],[90,88],[10,88],[10,12]],
     l:[[[10,48],[42,48],[42,40],[58,40],[58,48],[90,48]],[[74,84],[74,62],[84,62]],[[26,84],[26,62],[16,62]],[[74,62],[74,48]]],
     b:[[68,20,22,14,'A'],[10,20,22,14,'B']],
     t:[[50,56,'MID',6],[50,86,'T',8],[50,20,'CT',6],[30,55,'CANAL',4.5]]},
-   {key:'cache',ru:'КЭШ',de:'de_cache',
+   {key:'cache',img:'cache-tactimap.png',ru:'КЭШ',de:'de_cache',
     w:[[12,10],[88,10],[88,46],[78,46],[78,86],[30,86],[30,70],[12,70],[12,10]],
     l:[[[40,82],[40,52],[52,52],[52,30]],[[52,42],[62,42]],[[78,60],[78,44],[64,44]],[[22,52],[22,70]],[[52,30],[52,18]]],
     b:[[60,12,26,18,'A'],[12,50,20,16,'B']],
     t:[[46,60,'MID',6],[72,34,'FORKLIFT',4],[42,90,'T',8],[46,8,'CT',6]]}
   ];
   function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function ovimg(m){
+    if(!m.img)return '';
+    return '<img class="ak-ovimg" data-fb="1" alt="" src="smokes/'+m.img+'" onerror="if(this.dataset.f){this.remove();}else{this.dataset.f=1;this.src=\''+m.img+'\';}">';
+  }
   function poly(pts){return '<polyline points="'+pts.map(function(p){return p[0]+','+p[1];}).join(' ')+'" class="ak-walls"/>';}
   function planSvg(m,full){
     var s='<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">';
@@ -2794,7 +3049,7 @@ window.AK_SMOKES=(function(){
     planBox=ov.querySelector('#akSmkPlan'); info=ov.querySelector('#akSmkInfo');
     hub.innerHTML=MAPS.map(function(m){
       return '<div class="ak-tile" data-k="'+m.key+'" data-name="'+(m.ru+' '+m.de).toLowerCase()+'">'
-        +'<div class="ak-tile-plan">'+planSvg(m,false)+'</div>'
+        +'<div class="ak-tile-plan">'+ovimg(m)+planSvg(m,false)+'</div>'
         +'<div class="ak-tile-name">'+m.ru+'</div>'
         +'<div class="ak-tile-de">'+m.de+'</div></div>';
     }).join('');
@@ -2869,7 +3124,7 @@ window.AK_SMOKES=(function(){
       }).join('');
     } else { tabs.style.display='none'; tabs.innerHTML=''; }
     lay.innerHTML='';
-    planBox.innerHTML=planSvg(m,true)+data.spots.map(function(sp,i){
+    planBox.innerHTML=ovimg(m)+planSvg(m,true)+data.spots.map(function(sp,i){
       return '<div class="ak-spot" data-i="'+i+'" style="left:'+sp.x+'%;top:'+sp.y+'%">'
         +'<div class="ak-spot-tip"><b>'+esc(sp.name||sp.from)+'</b> → '+esc(sp.to)
         +((sp.keys&&sp.keys.length)?'<br><span class="ak-tipkeys">'+sp.keys.map(esc).join(' → ')+'</span>':'')
@@ -2878,20 +3133,13 @@ window.AK_SMOKES=(function(){
     info.innerHTML='<h3>'+m.ru+' // РАСКИДКИ</h3>'
       +'<div class="ak-map-de">'+m.de+'</div>'
       +(data.spots.length
-        ? '<div class="ak-smk-hint2">ВЫБЕРИ ВКЛАДКУ ДЫМА — ПОКАЖУ, КУДА ВСТАТЬ, КУДА ЦЕЛИТЬСЯ И ЗАЧЕМ ЭТОТ ДЫМ. ТОЧКИ НА ПЛАНЕ ТОЖЕ КЛИКАБЕЛЬНЫ.</div>'
+        ? '<div class="ak-smk-hint2">ВЫБЕРИ ВКЛАДКУ ДЫМА — ПОКАЖУ, КУДА ВСТАТЬ И КУДА ЦЕЛИТЬСЯ. ТОЧКИ НА ПЛАНЕ ТОЖЕ КЛИКАБЕЛЬНЫ.</div>'
         : '<div class="ak-smk-hint">ДЫМЫ НА ЭТОЙ КАРТЕ ЕЩЁ НЕ ЗАЛОЖЕНЫ.<br><br>'
           +'ЗАЛОЖИШЬ ИХ ПОЗЖЕ: ВПИШИ ТОЧКУ В ATK_SMOKES.'+k.toUpperCase()+'.spots<br>'
-          +'{x, y, name, from, to, keys, aim, note, img:{pos,aim,res}}<br>'
-          +'— координаты в процентах плана, keys — кнопки, img — скрины.<br>'
+          +'{x, y, name, from, to, keys, aim, note, img:{pos}}<br>'
+          +'— координаты в процентах плана, keys — кнопки, img.pos — скрин (smokes/ИМЯ.png → ИМЯ.png).<br>'
           +'ВКЛАДКА ДЫМА ПОЯВИТСЯ НАД ПЛАНОМ.</div>');
     ov.scrollTop=0;
-  }
-  window.AK_SMK_IMG_FALLBACK=function(el){
-    var fb=el.getAttribute('data-fb');
-    if(fb){ el.removeAttribute('data-fb'); el.src=fb; return; }
-    var w=document.createElement('div'); w.className='ak-lay-empty';
-    w.innerHTML='СКРИН ПОЗИЦИИ<br>mirage-maxwindow.png НЕ НАЙДЕН —<br>ПОЛОЖИ ЕГО В ПАПКУ smokes ИЛИ РЯДОМ С index.html';
-    el.parentNode.replaceChild(w,el);
   }
   function smokeDetail(k,i){
     if(!built||!curKey)return;
@@ -2901,24 +3149,22 @@ window.AK_SMOKES=(function(){
     for(var t=0;t<ts.length;t++) ts[t].classList.toggle('on',Number(ts[t].dataset.i)===i);
     var sps=planBox.querySelectorAll('.ak-spot');
     for(var z=0;z<sps.length;z++) sps[z].classList.toggle('on',Number(sps[z].dataset.i)===i);
-    var aimTxt=sp.aim?('ПРИЦЕЛ: '+esc(sp.aim)):'';
-    var posImg='';
-    if(sp.img&&sp.img.pos){
-      var fb='';
-      if(/^smokes\//.test(sp.img.pos)) fb=sp.img.pos.replace(/^smokes\//,'');
-      posImg='<img src="'+esc(sp.img.pos)+'" alt=""'+(fb?' data-fb="'+esc(fb)+'"':'')
-        +' onerror="AK_SMK_IMG_FALLBACK(this)">';
+    function pic(src,fallback){
+      return '<img data-fb="1" src="'+esc(src)+'" alt="" onerror="if(this.dataset.f){this.remove();}else{this.dataset.f=1;this.src=\''+esc(fallback)+'\';}">';
     }
-    lay.innerHTML='<div class="ak-lay-big">'
-      +(posImg||('<div class="ak-lay-empty">'+(sp.from?('ПОЗИЦИЯ: '+esc(sp.from)):'СКРИН ПОЗИЦИИ')+'<br>СЮДА ВСТАВИШЬ СКРИН ИЗ CS</div>'))
+    var aimTxt=sp.aim?('ПРИЦЕЛ: '+esc(sp.aim)):'ПРИЦЕЛ — УТОЧНИТСЯ, КОГДА БУДЕТ СКРИН';
+    var bigBody=(sp.img&&sp.img.pos)
+      ?pic(sp.img.pos,sp.img.pos.replace(/^(.*\/)?smokes\//,''))
+      :'<div class="ak-lay-empty">'+(sp.from?('ПОЗИЦИЯ: '+esc(sp.from)):'СКРИН ПОЗИЦИИ')+'<br>СЮДА ВСТАВИШЬ СКРИН ИЗ CS</div>';
+    lay.innerHTML='<div class="ak-lay-big">'+bigBody
       +'<div class="ak-lay-tag">КУДА ВСТАТЬ</div></div>'
       +'<div class="ak-keys">'
       +(sp.keys&&sp.keys.length
         ? sp.keys.map(function(key){return '<span class="ak-key'+(/ЛКМ|ПКМ|MOUSE/i.test(key)?' mouse':'')+'">'+esc(key)+'</span>';}).join('<span class="ak-keyarrow">→</span>')
         : '<span class="ak-keynone">КЛАВИШИ УТОЧНЯТСЯ</span>')+'</div>'
-      +(aimTxt?'<div class="ak-lay-aim">'+aimTxt+'</div>':'')
+      +'<div class="ak-lay-aim">'+aimTxt+'</div>'
       +(sp.note?'<div class="ak-lay-note">ЗАЧЕМ // '+esc(sp.note)+'</div>':'')
-      +'<div class="ak-lay-edit">СКРИН ВСТАВЛЯЕТСЯ В ATK_SMOKES.'+k.toUpperCase()+'.spots['+i+'].img.pos — ПОЛОЖИ mirage-maxwindow.png В ПАПКУ smokes РЯДОМ С index.html ИЛИ В КОРЕНЬ РЕПОЗИТОРИЯ (ПОДХОДИТ ОБА). КОГДА ФАЙЛ ЗАГРУЖЕН В GITHUB — ЗАГЛУШКА УХОДИТ САМА. КЛАВИШИ — В keys.</div>';
+      +'<div class="ak-lay-edit">СКРИН ПОЗИЦИИ ЖИВЁТ В ATK_SMOKES.'+k.toUpperCase()+'.spots['+i+'].img.pos — ПУТЬ smokes/ИМЯ.png ИЛИ ИМЯ.png (КОРЕНЬ РЕПОЗИТОРИЯ). КОГДА ФАЙЛ ЛЕЖИТ, ЗАГЛУШКА УХОДИТ САМА.</div>';
     try{ lay.scrollIntoView({behavior:'smooth',block:'nearest'}); }catch(e){}
   }
 /* поиск по раскидкам: фильтруем плитки карт по названию (рус/англ) */
@@ -2939,6 +3185,7 @@ window.AK_SMOKES=(function(){
   function open(){
     build(); showHub();
     ov.classList.add('on');
+    try{ if(location.hash!=='#smokes') history.replaceState(null,'','#smokes'); }catch(e){}
     document.body.style.overflow='hidden';
     /* раскидки живут под настоящей шапкой: замеряем её высоту и опускаем содержимое и полосу карт */
     try{
@@ -2955,6 +3202,7 @@ window.AK_SMOKES=(function(){
   function close(){
     if(!built)return;
     ov.classList.remove('on'); document.body.style.overflow=''; showHub();
+    try{ if(location.hash==='#smokes') history.replaceState(null,'',location.pathname+location.search); }catch(e){}
     /* раскидки скрылись — поиску возвращаем обычный плейсхолдер, плитки расфильтровываем */
     var si=document.getElementById('searchInput'); if(si&&si.dataset.ph) si.placeholder=si.dataset.ph;
     if(hub){ hub.querySelectorAll('.ak-tile').forEach(function(t){ t.style.display=''; });
@@ -2962,8 +3210,9 @@ window.AK_SMOKES=(function(){
   }
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&ov&&ov.classList.contains('on'))close(); });
   return {open:open,close:close,map:showMap,hub:showHub,filter:filter,
-    isOpen:function(){return !!(ov&&ov.classList.contains('on'));}};
-})();
+    isOpen:function(){return !!(ov&&ov.classList.contains('on'));}};})();
+  /* #smokes: прямая ссылка сразу открывает раскидки */
+  if(location.hash==='#smokes'){ try{AK_SMOKES.open();}catch(e){} }
 </script>
 <script>
 (function(){
