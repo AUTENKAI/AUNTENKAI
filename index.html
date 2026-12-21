@@ -247,14 +247,15 @@
     border:1.5px solid #161616;border-radius:10px 4px 10px 4px / 4px 10px 4px 10px;transform:rotate(-2deg);vertical-align:middle}
   .ak-mytag.net{background:var(--teal);color:#161616}
   .ak-mytag.loc{background:var(--yellow);color:#161616}
-  .ak-editnote{color:var(--text2);font-size:12px;margin:10px 0}
-  .ak-editbtn{display:block;width:100%;margin:0 0 10px;background:#161616;color:var(--text);border:2px solid var(--text2);
-    padding:10px 12px;font-weight:800;font-size:13px;letter-spacing:.5px;cursor:pointer;font-family:inherit;text-align:left;
-    border-radius:12px 5px 10px 6px / 5px 10px 5px 12px;transform:rotate(-.4deg);transition:border-color .15s,color .15s}
-  .ak-editbtn:hover{border-color:var(--pink);color:var(--pink)}
+  .ak-editnote{color:#8a9968;font:11px monospace;letter-spacing:1px;margin:10px 0}
+  .ak-editbtn{display:block;width:100%;margin:0 0 10px;background:#141a0c;color:#e8f0d8;border:1px solid #b8d832;
+    padding:10px 12px;font:600 12px monospace;letter-spacing:1px;cursor:pointer;text-align:left;
+    box-shadow:0 0 14px rgba(184,216,50,.12);
+    clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);transition:border-color .15s,background .15s,color .15s}
+  .ak-editbtn:hover{background:#202a10;box-shadow:0 0 22px rgba(184,216,50,.28)}
   .ak-delcomment{background:transparent;border:1.5px solid transparent;color:var(--text2);font-size:12px;cursor:pointer;
     margin-left:10px;font-family:inherit;opacity:.6;vertical-align:middle}
-  .ak-delcomment:hover{border-color:var(--pink);color:var(--pink);opacity:1}
+  .ak-delcomment:hover{border-color:#ff4d3d;color:#ff4d3d;opacity:1}
   @media (max-width:640px){ .grid{grid-template-columns:1fr;} header{padding:8px 10px;}
     .addvid{padding:9px 8px;} .vol{width:48px;} }
   
@@ -818,21 +819,21 @@ function ensurePick(){
   css.textContent=
   '.akpick{position:fixed;inset:0;z-index:99995;display:flex;align-items:center;justify-content:center;animation:akpickIn .18s ease-out}'+
   '@keyframes akpickIn{from{opacity:0}to{opacity:1}}'+
-  '.akpick-back{position:absolute;inset:0;background:rgba(10,6,14,.45)}'+
-  '.akpick-box{position:relative;width:min(92vw,380px);padding:20px;background:#1e1e1e;border:3px solid var(--pink);'+
-  'border-radius:16px 6px 14px 8px / 7px 14px 5px 18px;box-shadow:6px 6px 0 rgba(255,46,136,.55),0 22px 55px rgba(0,0,0,.5)}'+
-  '.akpick-cap{color:var(--yellow);font-weight:800;letter-spacing:2px;font-size:14px;text-transform:uppercase;margin-bottom:4px;'+
-  'text-shadow:2px 2px 0 var(--pink), -1px -1px 0 var(--teal)}'+
-  '.akpick-sub{color:var(--text2);font-size:12px;margin-bottom:12px}'+
-  '.akpick-tab{display:block;width:100%;text-align:left;padding:12px 14px;margin:9px 0;background:var(--bg3);border:2.5px solid var(--teal);'+
-  'color:var(--text);font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;'+
-  'border-radius:14px 5px 12px 6px / 5px 12px 6px 14px}'+
-  '.akpick-tab span{display:block;color:var(--text2);font-size:11px;font-weight:400;margin-top:3px}'+
-  '.akpick-tab:hover{border-color:var(--pink);color:var(--pink2);transform:rotate(-.6deg) scale(1.02)}'+
-  '.akpick-x{margin-top:12px;width:100%;padding:9px;background:transparent;border:2px dashed var(--text2);color:var(--text2);'+
-  'font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;'+
-  'border-radius:12px 5px 10px 6px / 5px 10px 5px 12px}'+
-  '.akpick-x:hover{border-color:var(--pink);color:var(--pink)}';
+  '.akpick-back{position:absolute;inset:0;background:rgba(5,8,3,.5)}'+
+  '.akpick-box{position:relative;width:min(92vw,380px);padding:20px;font:13px monospace;color:#e8f0d8;'+
+  'background:linear-gradient(160deg,#0c0e07,#120a1f);border:1px solid #b8d832;'+
+  'box-shadow:0 0 22px rgba(184,216,50,.18),0 22px 55px rgba(0,0,0,.6);'+
+  'clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px)}'+
+  '.akpick-cap{color:#b8d832;font-weight:600;letter-spacing:2px;font-size:14px;text-transform:uppercase;margin-bottom:4px}'+
+  '.akpick-sub{color:#8a9968;font-size:12px;margin-bottom:12px}'+
+  '.akpick-tab{display:block;width:100%;text-align:left;padding:12px 14px;margin:9px 0;background:#141a0c;border:1px solid #4a5528;'+
+  'color:#e8f0d8;font:600 13px monospace;letter-spacing:1px;cursor:pointer;'+
+  'clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);transition:background .15s,color .15s,border-color .15s}'+
+  '.akpick-tab span{display:block;color:#8a9968;font-size:11px;font-weight:400;margin-top:3px}'+
+  '.akpick-tab:hover{border-color:#b8d832;background:#202a10;color:#e8f0d8}'+
+  '.akpick-x{margin-top:12px;width:100%;padding:9px;background:transparent;border:1px dashed #8a9968;color:#8a9968;'+
+  'font:600 11px monospace;letter-spacing:1px;cursor:pointer;transition:border-color .15s,color .15s}'+
+  '.akpick-x:hover{border-color:#ff4d3d;color:#ff4d3d}';
   document.head.appendChild(css);
   pick=document.createElement('div');
   pick.id='akpick';
@@ -2829,6 +2830,7 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
+<p><b>v1.3.43</b> — 22.12.2026 · 01:55 — полный киберпанк: шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» перекрашена из джинкс-стиля — розовые рамки, тени, наклоны и кривые углы уступили лаймовому контуру со свечением, тёмно-оливковому градиенту, моноширинному шрифту и скошенным фаскам (по образцу панели сети); вкладки «С ФАЙЛА / ПО ССЫЛКЕ» и «× ЗАКРЫТЬ» приведены к той же палитре, закрытие при наведении краснеет. Кнопки «ПОМЕНЯТЬ НАЗВАНИЕ / ОПИСАНИЕ / ПРЕВЬЮ» в панели «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — теперь лаймовые с фасками, без лаванды и наклона; заметка «СЕТЕВАЯ ЗАПИСЬ…» моноширинная оливковая. Корзина 🗑 у комментария при наведении краснеет — удаление отмечено красным. Старый интерфейс (лайк, подписка, «Оставить») остаётся в джинкс-теме до полного перехода.</p>
 <p><b>v1.3.42</b> — 22.12.2026 · 00:10 — вкладка «Мои» стала постоянной и честной: чип живёт всегда рядом с [ВСЕ], собирает локальные видео, записи по ссылке и сетевые ролики своего канала; на карточках появились метки «● СЕТЬ» / «● ЛОКАЛЬНО», жёлтая кнопка 🖼 — у всех своих. Редакторский режим: на странице своего видео вместо рекомендаций открывается панель «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — ПОМЕНЯТЬ НАЗВАНИЕ, ПОМЕНЯТЬ ОПИСАНИЕ, ПОМЕНЯТЬ ПРЕВЬЮ; для сетевых своих изменения уходят в общую базу и их видят все. Строка канала и «Подписаться» у своих скрыты; у каждого комментария на своих видео — кнопка 🗑: локальные удаляются сразу, сетевые синхронизируются в общую базу. Шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» встала на место: панели публикации не хватало класса .akpick (position:fixed не срабатывал, окно падало вниз страницы) — теперь класс вживляется вместе с id, шторка открывается по центру с затемнением. «ПОЗЖЕ // ЛОКАЛЬНО» по ссылке ожило окончательно: восстановление после F5 больше не падает на записях без файла (createObjectURL вызывался без проверки и глушил весь цикл восстановления).
 </p>
 <p><b>v1.3.41</b> — 21.12.2026 · 22:20 — фатальная опечатка найдена и обезврежена: в окне публикации перед строкой «КАТЕГОРИЯ» болталась лишняя кавычка, из-за которой весь сетевой скрипт переставал загружаться — исчезала кнопка 🌐 СЕТЬ, а сетевые видео пропадали из ленты у всех; база при этом цела, после обновления сети возвращаются сами. Локальные видео по ссылке теперь действительно переживают перезагрузку: хранилище IndexedDB хранит связку (ссылка, название, превью) и восстанавливает её при старте; кнопки «☁ В СЕТЬ» и «🗑 УДАЛИТЬ» появились у ссылочных карточек. Смена превью в любое время: жёлтая кнопка 🖼 на превьюшке во вкладке «Мои» и кнопка «🖼 ПРЕВЬЮ» на странице просмотра — картинка сжимается до 480×270 и запоминается браузером.</p>
