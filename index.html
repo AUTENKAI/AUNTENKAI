@@ -411,6 +411,8 @@ function durClass(d){
 }
 function expBadge(v){
   if(v&&!v.expiresAt&&v.created&&/litter|tmpfiles|0x0\.st/i.test(String(v.src||''))) v.expiresAt=v.created+72*3600*1000;
+  if(v&&v.expiresAt&&/yadi\.sk|disk\.yandex\./i.test(String(v.src||''))) v.expiresAt=null;
+  if(v&&v.expiresAt&&v.created){ var _lim=v.created+72*3600*1000; if(v.expiresAt>_lim) v.expiresAt=_lim; }
   if(!v||!v.expiresAt) return '';
   var left=(v.expiresAt-Date.now())/3600000;
   if(left<=0) return '<span class="ak-exp">! ИСТЁКЛО</span>';
@@ -422,6 +424,27 @@ function isMine(v){
   return !!(v&&(v._file||v._link||v._local||(v.net&&v.channel&&v.channel===my)));
 }
 window.isMine=isMine;
+window.akMergeDup=function(){
+  var removed=false;
+  for(var i=VIDEOS.length-1;i>=0;i--){
+    var v=VIDEOS[i];
+    if(!v||!v._link||v.net) continue;
+    var dup=null;
+    for(var j=0;j<VIDEOS.length;j++){ var n=VIDEOS[j]; if(n&&n.net&&String(n.realSrc||n.src||'')===String(v._link)){ dup=n; break; } }
+    if(!dup) continue;
+    (function(v,dup){
+      if(v.img) dup.img=v.img;
+      if(v.dur&&!dup.dur) dup.dur=v.dur;
+      if(v.img&&window.AK_NET&&AK_NET.editRec&&typeof shrinkImgW==='function'){
+        shrinkImgW(v.img,240,135).then(function(tez){ if(!tez) return; AK_NET.editRec(dup.net,function(rec){ if(!rec.thumb) rec.thumb=tez; }); });
+      }
+    })(v,dup);
+    if(window.AK_LOCAL) AK_LOCAL.remove(v.id);
+    try{ if(v.realSrc) URL.revokeObjectURL(v.realSrc); }catch(e){}
+    VIDEOS.splice(i,1); removed=true;
+  }
+  if(removed){ if(typeof renderChips==='function') renderChips(); if(typeof renderGrid==='function') renderGrid(); }
+};
 function renderGrid(){
   const list = VIDEOS.filter(v =>
     (activeCat==="Все" || (activeCat==="Мои" ? isMine(v) : v.cat===activeCat)) &&
@@ -465,6 +488,23 @@ function shrinkImg(du){
     im.src=du;
   });
 }
+function shrinkImgW(du,W,H){
+  return new Promise(function(res){
+    var im=new Image();
+    im.onload=function(){
+      try{
+        var cv=document.createElement("canvas"); cv.width=W; cv.height=H;
+        var cx=cv.getContext("2d");
+        var r=Math.max(W/im.width,H/im.height);
+        cx.drawImage(im,(W-im.width*r)/2,(H-im.height*r)/2,im.width*r,im.height*r);
+        res(cv.toDataURL("image/jpeg",.6));
+      }catch(e){ res(null); }
+    };
+    im.onerror=function(){ res(null); };
+    im.src=du;
+  });
+}
+window.shrinkImgW=shrinkImgW;
 function changePreview(id){
   var v=VIDEOS.find(function(x){ return String(x.id)===String(id); });
   if(!v) return;
@@ -481,7 +521,7 @@ function changePreview(id){
         if(current&&String(current.id)===String(v.id)){
           try{ document.getElementById("player").style.background='url("'+t+'") center/cover no-repeat'; }catch(e){}
         }
-        if(v.net&&window.AK_NET&&AK_NET.editRec) AK_NET.editRec(v.net,function(rec){ rec.thumb=t; });
+        if(v.net&&window.AK_NET&&AK_NET.editRec) shrinkImgW(t,240,135).then(function(tez){ AK_NET.editRec(v.net,function(rec){ rec.thumb=tez||null; }); });
         if(window.AK_LOCAL){
           if(v._file) AK_LOCAL.save(v,v._file);
           else if(v._link) AK_LOCAL.save(v,null,v._link);
@@ -572,7 +612,17 @@ function openVideo(id){
     P.real = true; P.dur = parseDur(current.dur);
     vid.style.display = "block";
     var _ovId = String(current.id), _ovSrc = current.realSrc;
-    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href){ if(current && String(current.id)===_ovId) vid.src = href; });
+    if(window.AK_NET && window.AK_NET.resolveSrc) window.AK_NET.resolveSrc(_ovSrc, function(href){
+      if(current && String(current.id)===_ovId){
+        vid.src = href;
+        if(vid._akWant){ vid._akWant=false; var _p=vid.play(); if(_p&&_p.catch) _p.catch(function(){}); }
+        vid.addEventListener('loadedmetadata', function(){
+          if(!current||String(current.id)!==_ovId||!vid.duration) return;
+          var d=fmtTime(vid.duration);
+          if(current.dur!==d){ current.dur=d; if(current.net&&window.AK_NET&&AK_NET.editRec) AK_NET.editRec(current.net,function(rec){ rec.dur=d; }); if(typeof renderGrid==='function') renderGrid(); }
+        });
+      }
+    });
     else vid.src = current.realSrc;
   } else {
     P.dur = parseDur(current.dur);
@@ -654,6 +704,7 @@ function playPause(){
   if(P.real){
     if(vid.paused){
       if(vid.ended) vid.currentTime = 0;
+      if(!vid.currentSrc) vid._akWant=true;
       vid.play();
     } else vid.pause();
   } else {
@@ -690,18 +741,14 @@ vid.addEventListener("play", ()=>{ explode(); syncPlayUI(); });
 vid.addEventListener("pause", syncPlayUI);
 vid.addEventListener("ended", syncPlayUI);
 vid.addEventListener("timeupdate", ()=>{ if(P.real){ P.t = vid.currentTime; P.dur = vid.duration || P.dur; updateUI(); } });
-(function smoothSeek(){
-  var raf=0;
-  var step=function(){
-    if(P.real && !vid.paused && !vid.ended){
-      P.t = vid.currentTime; P.dur = vid.duration || P.dur; updateUI();
-      raf=requestAnimationFrame(step);
-    } else { raf=0; }
-  };
-  var hook=function(){ if(!raf) raf=requestAnimationFrame(step); };
-  vid.addEventListener("play", hook);
-  vid.addEventListener("seeked", function(){ P.t=vid.currentTime; P.dur=vid.duration||P.dur; updateUI(); });
-})();
+function realRaf(){
+  if(!P.real||vid.paused||vid.ended) return;
+  P.t = vid.currentTime; P.dur = vid.duration || P.dur;
+  updateUI();
+  P.raf = requestAnimationFrame(realRaf);
+}
+vid.addEventListener("play", ()=>{ cancelAnimationFrame(P.raf); realRaf(); });
+vid.addEventListener("pause", ()=>{ cancelAnimationFrame(P.raf); });
 
 function updateUI(){
   $("ptime").textContent = fmtTime(P.t) + " / " + fmtTime(P.dur);
@@ -1139,6 +1186,8 @@ var AK_LOCAL=(function(){
         added++;
         if(!rec.meta.img&&rec.file){ genThumb(rec.file,function(t){ if(!t) return; card.img=t; renderGrid(); save(card,rec.file); }); }
       });
+      if(window.akMergeDup) window.akMergeDup();
+      setTimeout(function(){ if(window.akMergeDup) window.akMergeDup(); },2500);
       if(added){ if(!CATS.includes('Мои')) CATS.splice(1,0,'Мои'); renderChips(); renderGrid(); console.log('[AK_LOCAL] восстановлено локальных видео: '+added); }
     }).catch(function(e){ console.warn('[AK_LOCAL] restore:',e); });
   }
@@ -1307,7 +1356,7 @@ function mutate(fn,attempts){
 }
 function trimDb(db){
   var byteLen=function(s){ try{ return new TextEncoder().encode(s).length; }catch(e){ return s.length; } };
-  var LIMIT=12000;
+  var LIMIT=14000;
   var s=byteLen(JSON.stringify(db));
   if(s<=LIMIT) return;
   for(var i=db.videos.length-1;i>=1&&s>LIMIT;i--){
@@ -1431,8 +1480,10 @@ function healThumbs(){
 }
 function genThumbFromSrc(v){
   var pr=document.createElement('video');
-  pr.preload='metadata'; pr.muted=true; pr.crossOrigin='anonymous'; pr.src=v.realSrc;
+  pr.preload='metadata'; pr.muted=true; pr.crossOrigin='anonymous';
   var done=false;
+  if(window.AK_NET&&AK_NET.resolveSrc&&isDiskLink(v.realSrc)) AK_NET.resolveSrc(v.realSrc,function(h){ if(h) pr.src=h; });
+  else pr.src=v.realSrc;
   pr.addEventListener('loadeddata',function(){ try{ pr.currentTime=Math.min(1,(pr.duration||2)/2); }catch(e){} });
   pr.addEventListener('seeked',function(){
     if(done) return; done=true;
@@ -1491,6 +1542,7 @@ function pull(silent){
       else { VIDEOS.unshift(netVideo(rec)); added++; }
     });
     ensureCat();
+    if(window.akMergeDup) window.akMergeDup();
     if(!document.hidden&&typeof healThumbs==='function') healThumbs();
     if(!document.hidden){
       if(typeof renderChips==='function') renderChips();
@@ -1596,20 +1648,55 @@ window.openVideo=(function(orig){ return function(){
 /* ---------- конвертация ссылки Диска в прямую ---------- */
 var _srcCache={};
 function isDiskLink(u){ return /^https?:\/\//i.test(u)&&/(yadi\.sk|disk\.yandex\.)/i.test(u); }
+window.AK_NET.fetchDiskDownload=function(u,path){
+  var q='https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='+encodeURIComponent(u);
+  if(path) q+='&path='+encodeURIComponent(path);
+  return fetch(q,{referrerPolicy:'no-referrer'}).then(function(r){ return r.json().catch(function(){ return null; }); }).then(function(j){ if(!j||!j.href) throw new Error('ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — ПРОВЕРЬ, ЧТО ФАЙЛ ОПУБЛИКОВАН ПО ССЫЛКЕ'); return j.href; });
+};
+window.AK_NET.pickDiskFile=function(u,vids,cb){
+  var old=document.getElementById('akdiskMenu'); if(old) old.remove();
+  var m=document.createElement('div'); m.id='akdiskMenu'; m.className='aknet-modal'; m.style.display='flex';
+  m.innerHTML='<div class="aknet-back"></div>'+
+  '<div class="aknet-box" style="max-height:70vh;overflow:auto">'+
+    '<div class="aknet-cap">// ВИДЕО В ПАПКЕ ДИСКА</div>'+
+    vids.map(function(it,i){ return '<button class="aknet-go" style="display:block;width:100%;margin:6px 0;word-break:break-all" data-i="'+i+'">'+ (it.name||('видео '+(i+1))) +'</button>'; }).join('')+
+    '<button class="aknet-skip" id="akdiskX" style="display:block;width:100%;margin:6px 0">ОТМЕНА</button>'+
+  '</div>';
+  document.body.appendChild(m);
+  m.querySelector('.aknet-back').onclick=function(){ m.remove(); };
+  m.querySelector('#akdiskX').onclick=function(){ m.remove(); };
+  Array.prototype.forEach.call(m.querySelectorAll('button[data-i]'),function(b){
+    b.addEventListener('click',function(){
+      var it=vids[Number(b.dataset.i)]; m.remove();
+      window.AK_NET.fetchDiskDownload(u,it.path).then(function(h){ cb(h); }).catch(function(e){ akToast('ДИСК: '+e.message); });
+    });
+  });
+};
 window.AK_NET.resolveSrc=function(u,cb){
   if(!u) return cb(u);
   if(!isDiskLink(u)) return cb(u);
   var c=_srcCache[u];
   if(c&&(Date.now()-c.ts)<30*60*1000) return cb(c.href);
-  fetch('https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='+encodeURIComponent(u))
-    .then(function(r){ return r.json(); })
-    .then(function(j){
-      var href=j&&j.href;
-      if(!href) throw new Error('ДИСК НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — ПРОВЕРЬ, ЧТО ВИДЕО ОПУБЛИКОВАНО ПО ССЫЛКЕ');
-      _srcCache[u]={href:href,ts:Date.now()};
-      cb(href);
+  var _done=false;
+  var _to=setTimeout(function(){ if(_done) return; _done=true; akToast('ДИСК НЕ ОТВЕТИЛ ЗА 12 СЕКУНД — ПРОВЕРЬ ИНТЕРНЕТ ИЛИ ССЫЛКУ'); },12000);
+  function ok(href){ if(_done) return; _done=true; clearTimeout(_to); _srcCache[u]={href:href,ts:Date.now()}; cb(href); }
+  window.AK_NET.fetchDiskDownload(u,null)
+    .catch(function(){
+      return fetch('https://cloud-api.yandex.net/v1/disk/public/resources?public_key='+encodeURIComponent(u)+'&limit=200',{referrerPolicy:'no-referrer'})
+        .then(function(r){ return r.json().catch(function(){ return null; }); })
+        .then(function(d){
+          var items=d&&d._embedded&&d._embedded.items||[];
+          var vids=items.filter(function(it){ return it&&(it.media_type==='video'||/\.(mp4|webm|mkv|mov|m4v)$/i.test(it.name||'')); });
+          if(!vids.length) throw new Error('ВИДЕО В ЭТОЙ ПАПКЕ НЕ НАЙДЕНО — ОТКРОЙ ПАПКУ НА ДИСКЕ И СКОПИРУЙ ССЫЛКУ КОНКРЕТНОГО ФАЙЛА');
+          if(vids.length===1) return window.AK_NET.fetchDiskDownload(u,vids[0].path);
+          return new Promise(function(res){ window.AK_NET.pickDiskFile(u,vids,function(h){ clearTimeout(_to); _done=true; res(h); }); });
+        });
     })
-    .catch(function(){ cb(u); });
+    .then(function(href){ if(href) ok(href); })
+    .catch(function(e){
+      clearTimeout(_to);
+      if(!_done){ _done=true; akToast('ДИСК: '+(e&&e.message?e.message:'НЕ ОТДАЛ ПРЯМУЮ ССЫЛКУ — ПРОВЕРЬ, ЧТО ФАЙЛ ОПУБЛИКОВАН ПО ССЫЛКЕ')); }
+    });
 };
 
 /* ---------- публикация ---------- */
@@ -1746,7 +1833,7 @@ function doPublish(){
     ensureCat(); renderChips(); renderGrid();
     hideModal();
     var pubId=vid.id; akToastAction('ОПУБЛИКОВАНО В СЕТИ ATK ✔','ОТКРЫТЬ',function(){ openVideo(pubId); });
-    apiGet(N.dbId).then(function(g){ try{ var w=new TextEncoder().encode(JSON.stringify(g.d||{})).length; toast('БАЗА // ЗАПИСЬ '+(w/1024).toFixed(1)+' ИЗ 12 КБ'); }catch(e){} }).catch(function(){});
+    apiGet(N.dbId).then(function(g){ try{ var w=new TextEncoder().encode(JSON.stringify(g.d||{})).length; toast('БАЗА // ЗАПИСЬ '+(w/1024).toFixed(1)+' ИЗ 14 КБ'); }catch(e){} }).catch(function(){});
     if(window.AK_LOCAL)AK_LOCAL.remove(vid.id);
     netPanelStatus();
   })
@@ -1802,9 +1889,9 @@ function ensureLinkModal(){
     '<label>ОПИСАНИЕ</label><textarea id="aklDesc" rows="3" maxlength="1000"></textarea>'+
     '<label>КАТЕГОРИЯ</label><select id="aklCat"></select>'+
     '<label>ССЫЛКА НА ВИДЕО (ЯНДЕКС ДИСК ИЛИ ПРЯМОЙ MP4)</label><input id="aklLink" placeholder="https://disk.yandex.ru/... или .mp4">'+
-    '<div class="aknet-row"><button class="aknet-disk" id="aklDisk">☁ ОТКРЫТЬ ЯНДЕКС ДИСК</button></div>'+
+    '<button type="button" id="aklDisk" style="display:block;width:100%;margin:4px 0 10px;padding:9px;font:600 11px monospace;letter-spacing:1px;background:#141a0c;color:#b8d832;border:1px dashed #b8d832;cursor:pointer;text-transform:uppercase">☁ ОТКРЫТЬ ЯНДЕКС ДИСК</button>'+
     '<label>СВОЁ ПРЕВЬЮ (НЕОБЯЗАТЕЛЬНО — БЕЗ НЕГО КАДР СНИМАЕТСЯ С ВИДЕО)</label><input id="aklPrev" type="file" accept="image/*">'+
-    '<div class="aknet-note">Файл не нужен: видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Кнопка ☁ откроет Диск: залей ролик → правый клик по файлу → «Поделиться» → включи доступ по ссылке → скопируй её сюда. Публикуйте только своё видео.</div>'+
+    '<div class="aknet-note">Файл не нужен: видео играет с Яндекса Диска или внешнего mp4 и живёт вечно. Залей ролик на Диск и включи доступ по ссылке. Публикуйте только своё видео.</div>'+
     '<div class="aknet-status" id="aklStatus"></div>'+
     '<div class="aknet-row">'+
       '<button class="aknet-go" id="aklGo">ОПУБЛИКОВАТЬ</button>'+
@@ -1814,8 +1901,8 @@ function ensureLinkModal(){
   document.body.appendChild(linkModal);
   linkModal.querySelector('.aknet-back').onclick=hideLinkModal;
   linkModal.querySelector('#aklGo').onclick=doPublishLink;
-  linkModal.querySelector('#aklSkip').onclick=saveLocalLink;
   linkModal.querySelector('#aklDisk').onclick=function(){ window.open('https://disk.yandex.ru/client/disk','_blank'); };
+  linkModal.querySelector('#aklSkip').onclick=saveLocalLink;
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&linkModal&&linkModal.style.display==='flex') hideLinkModal(); });
   return linkModal;
 }
@@ -1971,8 +2058,7 @@ function ensurePanel(){
   '.aknet-box button{flex:1;padding:10px;font:600 11px monospace;letter-spacing:1px;cursor:pointer;border:1px solid #4a5528;background:#141a0c;color:#b8d832;text-transform:uppercase}'+
   '.aknet-box .aknet-go{background:#b8d832;color:#0c0e07;border-color:#b8d832}'+
   '.aknet-box .aknet-go:disabled{opacity:.5;cursor:wait}'+
-  '.aknet-box .aknet-skip:hover,.aknet-box button:hover{background:#202a10;color:#e8f0d8}'+
-  '.aknet-box .aknet-disk{flex:none;width:100%;margin-top:8px;padding:10px;font:600 11px monospace;letter-spacing:1px;cursor:pointer;border:1px dashed #b8d832;background:#0a0d06;color:#b8d832;text-transform:uppercase}';
+  '.aknet-box .aknet-skip:hover,.aknet-box button:hover{background:#202a10;color:#e8f0d8}';
   document.head.appendChild(css);
 
   pbtn=document.createElement('button');
@@ -2331,21 +2417,13 @@ body .ak-pz{ position:absolute;inset:0;z-index:4;cursor:pointer; }
     vid.addEventListener('play',function(){if(pausedAfter&&scanner){scanner.classList.remove('cy');scanner.classList.add('yl');}});
   }
   if(window.openVideo){var _ov=openVideo;window.openVideo=function(id){pausedAfter=false;if(scanner){scanner.classList.remove('yl');scanner.classList.add('cy');}setTimeout(scanUpdate,80);return _ov(id);};}
-  (function smoothScan(){
-  var r=0;
-  var st=function(){ scanUpdate(); r=requestAnimationFrame(st); };
-  var sync=function(){
-    var act = vid && !vid.paused && !vid.ended;
-    if(act && !r){ r=requestAnimationFrame(st); }
-    else if(!act && r){ cancelAnimationFrame(r); r=0; }
-  };
+  var _scRaf=0;
+  function scanRaf(){ scanUpdate(); if(vid&&!vid.paused&&!vid.ended) _scRaf=requestAnimationFrame(scanRaf); }
   if(vid){
-    vid.addEventListener('play',sync);
-    vid.addEventListener('pause',sync);
-    vid.addEventListener('ended',sync);
+    vid.addEventListener('play',function(){ cancelAnimationFrame(_scRaf); scanRaf(); });
+    vid.addEventListener('pause',function(){ cancelAnimationFrame(_scRaf); });
   }
-  sync();
-})();
+  setInterval(scanUpdate,500);
   document.title='AUNTENKAI \u963F\u543D\u9A30\u4F1A';
 })();
 </script>
@@ -2859,7 +2937,7 @@ window.AK_CAPTCHA={gate:gate};
 <details class="ak-changelog">
 <summary>ОБНОВЛЕНИЯ // CHANGELOG</summary>
 <div class="ak-chlog-list">
-<p><b>v1.3.45</b> — 22.12.2026 · 03:40 — панель «// ПУБЛИКАЦИЯ ПО ССЫЛКЕ» получила кнопку «☁ ОТКРЫТЬ ЯНДЕКС ДИСК»: после выбора «ПО ССЫЛКЕ» Диск открывается прямо из панели в новой вкладке — залил ролик, правый клик → «Поделиться» → включи доступ по ссылке → вставь её в поле. Плавный ползунок вернулся в базу: плеер и сканер обновляются покадрово через requestAnimationFrame (~60 раз/с) во время воспроизведения и спят на паузе — рывки «раз в полсекунды» на коротких роликах ушли (правка v1.3.44 не доехала до этой копии и применена заново).</p>
+<p><b>v1.3.46</b> — 22.12.2026 · 23:15 — Яндекс.Диск без капризов: запрос прямой ссылки идёт с no-referrer (ошибка 403 уходит), таймаут 12 секунд и честный тост с причиной вместо молчаливой подмены страницы в плеер; если ▶ нажат раньше, чем пришла ссылка — воспроизведение стартует само; ссылки на папки Диска поддержаны: один ролик берётся автоматически, несколько — меню выбора в стиле киберпанк. Превью: в сетевую базу уходит лёгкий тизер 240×135 (бюджет базы поднят с 12 до 14 КБ), полный кадр 480×270 живёт в браузере; двойники (локальная ссылка + сетевая запись с одним источником) склеиваются в одну карточку при старте и после обновления сети. Красный таймер жизни: потолок 72 часа, у ссылок с Диска таймера нет вовсе («! 664» больше не появится); длительность сетевых роликов подхватывается при открытии и попадает в бейдж и в базу. Ползунок плеера и сканер над полосой обновляются покадрово через requestAnimationFrame — рывки «два раза в секунду» ушли; в панели «ПО ССЫЛКЕ» появилась кнопка «☁ ОТКРЫТЬ ЯНДЕКС ДИСК».</p>
 <p><b>v1.3.43</b> — 22.12.2026 · 01:55 — полный киберпанк: шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» перекрашена из джинкс-стиля — розовые рамки, тени, наклоны и кривые углы уступили лаймовому контуру со свечением, тёмно-оливковому градиенту, моноширинному шрифту и скошенным фаскам (по образцу панели сети); вкладки «С ФАЙЛА / ПО ССЫЛКЕ» и «× ЗАКРЫТЬ» приведены к той же палитре, закрытие при наведении краснеет. Кнопки «ПОМЕНЯТЬ НАЗВАНИЕ / ОПИСАНИЕ / ПРЕВЬЮ» в панели «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — теперь лаймовые с фасками, без лаванды и наклона; заметка «СЕТЕВАЯ ЗАПИСЬ…» моноширинная оливковая. Корзина 🗑 у комментария при наведении краснеет — удаление отмечено красным. Старый интерфейс (лайк, подписка, «Оставить») остаётся в джинкс-теме до полного перехода.</p>
 <p><b>v1.3.42</b> — 22.12.2026 · 00:10 — вкладка «Мои» стала постоянной и честной: чип живёт всегда рядом с [ВСЕ], собирает локальные видео, записи по ссылке и сетевые ролики своего канала; на карточках появились метки «● СЕТЬ» / «● ЛОКАЛЬНО», жёлтая кнопка 🖼 — у всех своих. Редакторский режим: на странице своего видео вместо рекомендаций открывается панель «РЕДАКТИРОВАНИЕ // СВОЁ ВИДЕО» — ПОМЕНЯТЬ НАЗВАНИЕ, ПОМЕНЯТЬ ОПИСАНИЕ, ПОМЕНЯТЬ ПРЕВЬЮ; для сетевых своих изменения уходят в общую базу и их видят все. Строка канала и «Подписаться» у своих скрыты; у каждого комментария на своих видео — кнопка 🗑: локальные удаляются сразу, сетевые синхронизируются в общую базу. Шторка «// ВЫКЛАДЫВАНИЕ ВИДЕО» встала на место: панели публикации не хватало класса .akpick (position:fixed не срабатывал, окно падало вниз страницы) — теперь класс вживляется вместе с id, шторка открывается по центру с затемнением. «ПОЗЖЕ // ЛОКАЛЬНО» по ссылке ожило окончательно: восстановление после F5 больше не падает на записях без файла (createObjectURL вызывался без проверки и глушил весь цикл восстановления).
 </p>
